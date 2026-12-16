@@ -1,0 +1,8 @@
+packages/
+.theos/
+__pycache__/
+*.pyc
+*.deb
+*.ipa
+.DS_Store
+fullscreen-translate/

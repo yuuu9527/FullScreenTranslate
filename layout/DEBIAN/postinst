@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    configure)
+        if ! command -v uicache >/dev/null 2>&1; then
+            echo 'FullScreenTranslate: uicache is required to register the translation URL.' >&2
+            exit 1
+        fi
+        uicache -p /Applications/YuFullScreenTranslateRegistration.app
+        ;;
+esac
+exit 0

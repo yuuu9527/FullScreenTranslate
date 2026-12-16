@@ -1,0 +1,654 @@
+#import "YuFullScreenTranslateService.h"
+#import "YuFullScreenTranslateOverlay.h"
+#import "YuFullScreenTranslateConfig.h"
+#import "YuFullScreenTranslatePreferences.h"
+#import "YuFullScreenTranslatePrivate.h"
+#import <CommonCrypto/CommonDigest.h>
+#import <Vision/Vision.h>
+#import <ImageIO/ImageIO.h>
+#import <math.h>
+#import <objc/runtime.h>
+
+static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.baidu.com/api/trans/vip/translate";
+
+@interface YuFullScreenTranslateService () <NSURLSessionTaskDelegate>
+@property (nonatomic, assign) BOOL processing;
+@property (nonatomic, strong) UIWindow *hudWindow;
+@property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
+@property (nonatomic, strong) UIButton *floatingButton;
+@property (nonatomic, strong) UIWindow *floatingWindow;
+@property (nonatomic, assign) CGPoint floatingDragOffset;
+- (void)yu_fullscreentranslate_preferencesChanged:(NSNotification *)notification;
+@end
+
+@implementation YuFullScreenTranslateService
+
++ (instancetype)yu_fullscreentranslate_shared {
+    static YuFullScreenTranslateService *instance;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[self alloc] init];
+    });
+    return instance;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        [[NSNotificationCenter defaultCenter] addObserver:self
+            selector:@selector(yu_fullscreentranslate_preferencesChanged:)
+            name:YuFullScreenTranslatePreferencesChanged object:nil];
+    }
+    return self;
+}
+
+- (void)yu_fullscreentranslate_preferencesChanged:(NSNotification *)notification {
+    (void)notification;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.screen == UIScreen.mainScreen && window.windowLevel == UIWindowLevelNormal) {
+                    [self yu_fullscreentranslate_installTriggersOnWindow:window];
+                }
+            }
+        }
+    });
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+#pragma mark - Triggers
+
+- (void)yu_fullscreentranslate_installTriggersOnWindow:(UIWindow *)window {
+    if (!window || window == self.floatingWindow || window == self.overlay || window == self.hudWindow) {
+        return;
+    }
+    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    NSInteger mode = [config yu_fullscreentranslate_isEnabled] ? [config yu_fullscreentranslate_triggerMode] : -1;
+
+    // Install exactly the selected SpringBoard gesture.
+    UITapGestureRecognizer *tripleTap = objc_getAssociatedObject(window, "yu_fullscreentranslate_tripleTap");
+    if (mode == 0) {
+        if (!tripleTap) {
+            tripleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleTrigger)];
+            tripleTap.numberOfTouchesRequired = 3;
+            tripleTap.numberOfTapsRequired = 2;
+            [window addGestureRecognizer:tripleTap];
+            objc_setAssociatedObject(window, "yu_fullscreentranslate_tripleTap", tripleTap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if (tripleTap) {
+        [window removeGestureRecognizer:tripleTap];
+        objc_setAssociatedObject(window, "yu_fullscreentranslate_tripleTap", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    // Swipe starting from the top-right corner (mode 1).
+    UIPanGestureRecognizer *cornerPan = objc_getAssociatedObject(window, "yu_fullscreentranslate_cornerPan");
+    if (mode == 1) {
+        if (!cornerPan) {
+            cornerPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleCornerPan:)];
+            cornerPan.maximumNumberOfTouches = 1;
+            [window addGestureRecognizer:cornerPan];
+            objc_setAssociatedObject(window, "yu_fullscreentranslate_cornerPan", cornerPan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if (cornerPan) {
+        [window removeGestureRecognizer:cornerPan];
+        objc_setAssociatedObject(window, "yu_fullscreentranslate_cornerPan", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    // Floating trigger button (mode 2).
+    if (mode == 2) {
+        [self yu_fullscreentranslate_showFloatingButton];
+    } else {
+        [self yu_fullscreentranslate_hideFloatingButton];
+    }
+}
+
+- (void)yu_fullscreentranslate_handleCornerPan:(UIPanGestureRecognizer *)pan {
+    if (pan.state != UIGestureRecognizerStateBegan) {
+        return;
+    }
+    CGPoint location = [pan locationInView:pan.view];
+    CGSize size = pan.view.bounds.size;
+    if (location.x < size.width * 0.88 || location.y > size.height * 0.28) {
+        return;
+    }
+    [self yu_fullscreentranslate_handleTrigger];
+}
+
+- (void)yu_fullscreentranslate_showFloatingButton {
+    if (_floatingWindow) {
+        _floatingWindow.hidden = NO;
+        return;
+    }
+    CGRect frame = [UIScreen mainScreen].bounds;
+    CGFloat size = 52;
+    _floatingWindow = [[UIWindow alloc] initWithFrame:CGRectMake(frame.size.width - size - 12, frame.size.height * 0.45, size, size)];
+    _floatingWindow.windowLevel = UIWindowLevelStatusBar + 20;
+    _floatingWindow.backgroundColor = [UIColor clearColor];
+    _floatingWindow.hidden = NO;
+    _floatingWindow.userInteractionEnabled = YES;
+
+    UIViewController *host = [[UIViewController alloc] init];
+    host.view.frame = _floatingWindow.bounds;
+    _floatingWindow.rootViewController = host;
+
+    _floatingButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _floatingButton.frame = host.view.bounds;
+    _floatingButton.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.9];
+    _floatingButton.layer.cornerRadius = size / 2;
+    _floatingButton.layer.borderColor = [UIColor whiteColor].CGColor;
+    _floatingButton.layer.borderWidth = 1;
+    _floatingButton.titleLabel.font = [UIFont systemFontOfSize:11];
+    [_floatingButton setTitle:@"翻译" forState:UIControlStateNormal];
+    [_floatingButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_floatingButton addTarget:self action:@selector(yu_fullscreentranslate_handleTrigger) forControlEvents:UIControlEventTouchUpInside];
+    [host.view addSubview:_floatingButton];
+
+    UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleFloatingDrag:)];
+    [_floatingButton addGestureRecognizer:drag];
+}
+
+- (void)yu_fullscreentranslate_handleFloatingDrag:(UIPanGestureRecognizer *)pan {
+    CGPoint translation = [pan translationInView:_floatingWindow];
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _floatingDragOffset = translation;
+    }
+    CGRect frame = _floatingWindow.frame;
+    frame.origin.x += translation.x;
+    frame.origin.y += translation.y;
+    _floatingWindow.frame = frame;
+    [pan setTranslation:CGPointZero inView:_floatingWindow];
+}
+
+- (void)yu_fullscreentranslate_hideFloatingButton {
+    _floatingWindow.hidden = YES;
+}
+
+#pragma mark - Flow
+
+- (void)yu_fullscreentranslate_handleTrigger {
+    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    if (![config yu_fullscreentranslate_isEnabled]) {
+        [self yu_fullscreentranslate_showAlert:@"请先到“设置 → 全屏翻译”启用插件。"];
+        return;
+    }
+    if (_processing) {
+        return;
+    }
+    if (![config yu_fullscreentranslate_allowsBaiduTextTranslation]) {
+        [self yu_fullscreentranslate_showAlert:@"隐私设置默认关闭网络发送。请到“设置 → 全屏翻译”开启“允许发送OCR文字到百度翻译”后再试。开启后仅将本地识别出的文字通过 HTTPS 发给百度；绝不上传截图或图像。"];
+        return;
+    }
+    if (config.yu_fullscreentranslate_appId.length == 0 || config.yu_fullscreentranslate_secretKey.length == 0) {
+        [self yu_fullscreentranslate_showAlert:@"请先在设置中填写百度翻译 App ID 和 Secret Key，并确认该凭证已开通“通用文本翻译 API（标准文本翻译）”权限；图片翻译权限不适用。"];
+        return;
+    }
+    _processing = YES;
+    [self yu_fullscreentranslate_showHUD:@"翻译中..."];
+
+    // Capture must run on the main thread (SpringBoard private provider + UIKit drawing).
+    UIImage *image = [self yu_fullscreentranslate_captureScreenshot];
+    if (!image) {
+        [self yu_fullscreentranslate_finishWithError:@"无法截取屏幕"];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf yu_fullscreentranslate_hideHUD];
+                _processing = NO;
+                if (errorMessage) {
+                    [weakSelf yu_fullscreentranslate_showAlert:errorMessage];
+                    return;
+                }
+                if (lines.count == 0) {
+                    [weakSelf yu_fullscreentranslate_showAlert:@"无法解析翻译结果"];
+                    return;
+                }
+                BOOL hasPartialTranslations = NO;
+                for (YuFullScreenTranslateLine *line in lines) {
+                    if (!line.translationAvailable) {
+                        hasPartialTranslations = YES;
+                        break;
+                    }
+                }
+                BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_splitModeEnabled];
+                _overlay = [YuFullScreenTranslateOverlayWindow yu_fullscreentranslate_overlayWithScreenshot:image
+                                                                                                      lines:lines
+                                                                                                   splitMode:splitMode];
+                [_overlay yu_fullscreentranslate_show];
+                if (hasPartialTranslations) {
+                    [weakSelf yu_fullscreentranslate_showAlert:@"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
+                }
+            });
+        }];
+    });
+}
+
+#pragma mark - Screenshot
+
+- (UIImage *)yu_fullscreentranslate_captureScreenshot {
+    UIImage *image = nil;
+    Class providerClass = NSClassFromString(@"SBDefaultScreenshotProvider");
+    if (providerClass) {
+        @try {
+            id provider = [[providerClass alloc] initWithScreen:[UIScreen mainScreen]];
+            id shot = [provider captureScreenshot];
+            if ([shot isKindOfClass:[UIImage class]]) {
+                image = shot;
+            } else if ([shot respondsToSelector:@selector(size)] && [shot respondsToSelector:@selector(scale)]) {
+                image = shot; // behaves like UIImage (drawInRect:/size/scale)
+            }
+        } @catch (NSException *exception) {
+            image = nil;
+        }
+    }
+    if (!image) {
+        UIGraphicsBeginImageContextWithOptions([UIScreen mainScreen].bounds.size, YES, [UIScreen mainScreen].scale);
+        NSMutableArray<UIWindow *> *allWindows = [NSMutableArray array];
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]]) {
+                [allWindows addObjectsFromArray:((UIWindowScene *)scene).windows];
+            }
+        }
+        for (UIWindow *window in allWindows) {
+            if (window.windowLevel >= UIWindowLevelAlert || window == self.overlay || window == self.floatingWindow) {
+                continue;
+            }
+            [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
+        }
+        image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+    }
+    return image;
+}
+
+#pragma mark - On-device Vision OCR and Baidu text API
+
+- (void)yu_fullscreentranslate_recognizeAndTranslateImage:(UIImage *)image
+                                                completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
+    CGImageRef cgImage = image.CGImage;
+    if (!cgImage) {
+        completion(nil, @"截图没有可供本地OCR处理的像素数据");
+        return;
+    }
+
+    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
+    request.recognitionLevel = VNRecognizeTextRequestRecognitionLevelAccurate;
+    request.usesLanguageCorrection = YES;
+    request.recognitionLanguages = [self yu_fullscreentranslate_recognitionLanguagesForDirection:config.yu_fullscreentranslate_translateDirection];
+
+    CGImagePropertyOrientation orientation = kCGImagePropertyOrientationUp;
+    switch (image.imageOrientation) {
+        case UIImageOrientationDown: orientation = kCGImagePropertyOrientationDown; break;
+        case UIImageOrientationLeft: orientation = kCGImagePropertyOrientationLeft; break;
+        case UIImageOrientationRight: orientation = kCGImagePropertyOrientationRight; break;
+        case UIImageOrientationUpMirrored: orientation = kCGImagePropertyOrientationUpMirrored; break;
+        case UIImageOrientationDownMirrored: orientation = kCGImagePropertyOrientationDownMirrored; break;
+        case UIImageOrientationLeftMirrored: orientation = kCGImagePropertyOrientationLeftMirrored; break;
+        case UIImageOrientationRightMirrored: orientation = kCGImagePropertyOrientationRightMirrored; break;
+        case UIImageOrientationUp: default: orientation = kCGImagePropertyOrientationUp; break;
+    }
+
+    NSError *visionError = nil;
+    VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:cgImage orientation:orientation options:@{}];
+    if (![handler performRequests:@[request] error:&visionError]) {
+        completion(nil, [NSString stringWithFormat:@"Apple Vision 本地文字识别失败：%@", visionError.localizedDescription ?: @"未知错误"]);
+        return;
+    }
+
+    NSArray<VNRecognizedTextObservation *> *observations = [request.results isKindOfClass:[NSArray class]] ? request.results : @[];
+    NSArray<VNRecognizedTextObservation *> *ordered = [observations sortedArrayUsingComparator:^NSComparisonResult(VNRecognizedTextObservation *a, VNRecognizedTextObservation *b) {
+        CGRect ba = a.boundingBox, bb = b.boundingBox;
+        CGFloat verticalTolerance = MAX(ba.size.height, bb.size.height) * 0.5;
+        if (fabs(CGRectGetMidY(ba) - CGRectGetMidY(bb)) > verticalTolerance) {
+            return CGRectGetMidY(ba) > CGRectGetMidY(bb) ? NSOrderedAscending : NSOrderedDescending;
+        }
+        return CGRectGetMinX(ba) < CGRectGetMinX(bb) ? NSOrderedAscending : (CGRectGetMinX(ba) > CGRectGetMinX(bb) ? NSOrderedDescending : NSOrderedSame);
+    }];
+
+    // UIImage.size * scale describes the visually oriented pixel dimensions;
+    // Vision's normalized boxes are converted to top-left-origin image pixels.
+    CGFloat pixelWidth = image.size.width * MAX(image.scale, 1.0);
+    CGFloat pixelHeight = image.size.height * MAX(image.scale, 1.0);
+    NSMutableArray<YuFullScreenTranslateLine *> *lines = [NSMutableArray array];
+    for (VNRecognizedTextObservation *observation in ordered) {
+        VNRecognizedText *candidate = [[observation topCandidates:1] firstObject];
+        NSString *text = [candidate.string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (text.length == 0) continue;
+
+        CGRect box = observation.boundingBox;
+        CGFloat left = MIN(MAX(CGRectGetMinX(box), 0), 1) * pixelWidth;
+        CGFloat right = MIN(MAX(CGRectGetMaxX(box), 0), 1) * pixelWidth;
+        CGFloat top = (1.0 - MIN(MAX(CGRectGetMaxY(box), 0), 1)) * pixelHeight;
+        CGFloat bottom = (1.0 - MIN(MAX(CGRectGetMinY(box), 0), 1)) * pixelHeight;
+        YuFullScreenTranslateLine *line = [[YuFullScreenTranslateLine alloc] init];
+        line.src = text;
+        line.dst = @"";
+        line.translationAvailable = NO;
+        // Keep original pixel-space corners; rendering derives a padded mask from them.
+        line.points = @[
+            [NSValue valueWithCGPoint:CGPointMake(left, top)],
+            [NSValue valueWithCGPoint:CGPointMake(right, top)],
+            [NSValue valueWithCGPoint:CGPointMake(right, bottom)],
+            [NSValue valueWithCGPoint:CGPointMake(left, bottom)]
+        ];
+        [lines addObject:line];
+    }
+    if (lines.count == 0) {
+        completion(nil, @"Apple Vision 未在当前屏幕识别到可翻译文字；没有发送任何数据。");
+        return;
+    }
+
+    NSArray<NSString *> *pair = [self yu_fullscreentranslate_languagePairForDirection:config.yu_fullscreentranslate_translateDirection];
+    [self yu_fullscreentranslate_translateLines:lines index:0 from:pair[0] to:pair[1] completion:completion];
+}
+
+- (NSArray<NSString *> *)yu_fullscreentranslate_recognitionLanguagesForDirection:(NSInteger)direction {
+    switch (direction) {
+        case 1: return @[@"zh-Hans"];
+        case 2: return @[@"en-US"];
+        case 3: return @[@"ja-JP"];
+        case 4: return @[@"ko-KR"];
+        default: return @[@"zh-Hans", @"en-US", @"ja-JP", @"ko-KR"];
+    }
+}
+
+- (NSArray<NSString *> *)yu_fullscreentranslate_languagePairForDirection:(NSInteger)direction {
+    switch (direction) {
+        case 1: return @[@"zh", @"en"];
+        case 2: return @[@"en", @"zh"];
+        case 3: return @[@"jp", @"zh"];
+        case 4: return @[@"kor", @"zh"];
+        default: return @[@"auto", @"zh"];
+    }
+}
+
+// Baidu documents newline-separated q values as independent results. Keep
+// chunks under the recommended request size and correlate every result by src,
+// never by response-array order (which the API does not promise).
+- (void)yu_fullscreentranslate_translateLines:(NSArray<YuFullScreenTranslateLine *> *)lines
+                                        index:(NSUInteger)index
+                                         from:(NSString *)from
+                                           to:(NSString *)to
+                                   completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
+    if (index >= lines.count) {
+        completion(lines, nil);
+        return;
+    }
+
+    NSMutableArray<YuFullScreenTranslateLine *> *group = [NSMutableArray array];
+    NSMutableString *query = [NSMutableString string];
+    NSUInteger cursor = index;
+    while (cursor < lines.count) {
+        NSString *text = lines[cursor].src ?: @"";
+        NSString *candidate = query.length == 0 ? text : [NSString stringWithFormat:@"%@\n%@", query, text];
+        NSData *candidateData = [candidate dataUsingEncoding:NSUTF8StringEncoding];
+        if (candidate.length > 1900 || candidateData.length > 5800) {
+            if (group.count == 0) {
+                completion(nil, @"单条OCR文字超过百度通用文本翻译单次请求限制；未发送该条文字，也未上传截图。");
+                return;
+            }
+            break;
+        }
+        [group addObject:lines[cursor]];
+        [query setString:candidate];
+        cursor++;
+    }
+
+    __weak typeof(self) weakSelf = self;
+    [self yu_fullscreentranslate_sendTextQuery:query from:from to:to completion:^(NSArray<NSDictionary *> *results, NSString *errorMessage) {
+        if (errorMessage) {
+            completion(nil, errorMessage);
+            return;
+        }
+        NSMutableDictionary<NSString *, NSMutableArray<YuFullScreenTranslateLine *> *> *pendingBySource = [NSMutableDictionary dictionary];
+        for (YuFullScreenTranslateLine *line in group) {
+            NSString *key = [weakSelf yu_fullscreentranslate_sourceMatchKey:line.src];
+            if (key.length == 0) continue;
+            if (!pendingBySource[key]) pendingBySource[key] = [NSMutableArray array];
+            [pendingBySource[key] addObject:line];
+        }
+        for (NSDictionary *result in results) {
+            NSString *source = [result[@"src"] isKindOfClass:[NSString class]] ? result[@"src"] : @"";
+            NSString *translated = [result[@"dst"] isKindOfClass:[NSString class]] ? result[@"dst"] : @"";
+            NSString *key = [weakSelf yu_fullscreentranslate_sourceMatchKey:source];
+            NSMutableArray<YuFullScreenTranslateLine *> *matches = key.length ? pendingBySource[key] : nil;
+            if (matches.count == 0) continue;
+            YuFullScreenTranslateLine *line = matches.firstObject;
+            [matches removeObjectAtIndex:0];
+            if (translated.length > 0) {
+                line.dst = translated;
+                line.translationAvailable = YES;
+            }
+        }
+        // Unmatched lines deliberately remain visible as source text in the UI.
+        [weakSelf yu_fullscreentranslate_translateLines:lines index:cursor from:from to:to completion:completion];
+    }];
+}
+
+- (NSString *)yu_fullscreentranslate_sourceMatchKey:(NSString *)source {
+    if (![source isKindOfClass:[NSString class]]) return @"";
+    NSArray<NSString *> *parts = [source componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableArray<NSString *> *nonempty = [NSMutableArray array];
+    for (NSString *part in parts) if (part.length > 0) [nonempty addObject:part];
+    return [nonempty componentsJoinedByString:@" "];
+}
+
+- (NSString *)yu_fullscreentranslate_formEncode:(NSString *)value {
+    NSMutableCharacterSet *allowed = [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"] mutableCopy];
+    return [value stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+}
+
+- (void)URLSession:(NSURLSession *)session
+              task:(NSURLSessionTask *)task
+willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+        newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest * _Nullable))completionHandler {
+    (void)session;
+    (void)task;
+    (void)response;
+    NSURL *url = request.URL;
+    BOOL sameSecureHost = [url.scheme.lowercaseString isEqualToString:@"https"] &&
+        [url.host.lowercaseString isEqualToString:@"fanyi-api.baidu.com"];
+    completionHandler(sameSecureHost ? request : nil);
+}
+
+- (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
+                                       from:(NSString *)from
+                                         to:(NSString *)to
+                                 completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
+    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    NSString *appId = config.yu_fullscreentranslate_appId;
+    NSString *secretKey = config.yu_fullscreentranslate_secretKey;
+    if (![config yu_fullscreentranslate_allowsBaiduTextTranslation]) {
+        completion(nil, @"文字上传许可已关闭；已阻止百度请求，屏幕截图仍不会上传。");
+        return;
+    }
+    if (appId.length == 0 || secretKey.length == 0) {
+        completion(nil, @"缺少百度翻译 App ID 或 Secret Key。请在百度控制台开通通用文本翻译 API（标准文本翻译）；图片翻译权限不适用。");
+        return;
+    }
+
+    NSString *salt = [NSString stringWithFormat:@"%u", arc4random_uniform(900000) + 100000];
+    // Official signature input uses the raw UTF-8 q (including real newlines),
+    // not the URL/form-encoded representation.
+    NSString *signInput = [NSString stringWithFormat:@"%@%@%@%@", appId, query, salt, secretKey];
+    NSString *sign = [self yu_fullscreentranslate_md5HexOfString:signInput];
+    NSString *bodyString = [NSString stringWithFormat:@"q=%@&from=%@&to=%@&appid=%@&salt=%@&sign=%@",
+        [self yu_fullscreentranslate_formEncode:query],
+        [self yu_fullscreentranslate_formEncode:from],
+        [self yu_fullscreentranslate_formEncode:to],
+        [self yu_fullscreentranslate_formEncode:appId],
+        [self yu_fullscreentranslate_formEncode:salt],
+        [self yu_fullscreentranslate_formEncode:sign]];
+    NSURL *url = [NSURL URLWithString:YuFullScreenTranslateBaiduTextURL];
+    if (!url || ![url.scheme.lowercaseString isEqualToString:@"https"]) {
+        completion(nil, @"百度翻译安全连接地址无效；已阻止网络请求。");
+        return;
+    }
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30.0];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/x-www-form-urlencoded; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding];
+    NSURLSessionConfiguration *sessionConfig = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    sessionConfig.timeoutIntervalForRequest = 30.0;
+    sessionConfig.timeoutIntervalForResource = 45.0;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil];
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) {
+            NSString *message = error.code == NSURLErrorTimedOut ? @"百度翻译请求超时（30秒）。请稍后重试。" : [NSString stringWithFormat:@"百度 HTTPS 连接失败：%@", error.localizedDescription ?: @"未知网络错误"];
+            completion(nil, message);
+            [session finishTasksAndInvalidate];
+            return;
+        }
+        if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+            completion(nil, @"百度翻译未返回有效的HTTP状态；没有改用图片上传。");
+            [session finishTasksAndInvalidate];
+            return;
+        }
+        NSURL *responseURL = response.URL;
+        if (![responseURL.scheme.lowercaseString isEqualToString:@"https"] ||
+            ![responseURL.host.lowercaseString isEqualToString:@"fanyi-api.baidu.com"]) {
+            completion(nil, @"翻译 API 重定向目标不在受信 HTTPS 域名；已拒绝该响应。");
+            [session finishTasksAndInvalidate];
+            return;
+        }
+        NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+        if (status < 200 || status >= 300) {
+            completion(nil, [NSString stringWithFormat:@"百度翻译HTTP状态异常：%ld。请检查网络或稍后重试。", (long)status]);
+            [session finishTasksAndInvalidate];
+            return;
+        }
+        [self yu_fullscreentranslate_parseTextResponse:data completion:^(NSArray<NSDictionary *> *results, NSString *parseError) {
+            completion(results, parseError);
+            [session finishTasksAndInvalidate];
+        }];
+    }];
+    [task resume];
+}
+
+- (void)yu_fullscreentranslate_parseTextResponse:(NSData *)data completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
+    NSError *jsonError = nil;
+    id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError] : nil;
+    if (![json isKindOfClass:[NSDictionary class]]) {
+        completion(nil, [NSString stringWithFormat:@"百度翻译响应不是有效JSON：%@", jsonError.localizedDescription ?: @"响应为空或格式不支持"]);
+        return;
+    }
+    NSDictionary *object = (NSDictionary *)json;
+    id rawCode = object[@"error_code"];
+    NSInteger code = [rawCode respondsToSelector:@selector(integerValue)] ? [rawCode integerValue] : 0;
+    if (code != 0 && code != 52000) {
+        NSString *detail = [object[@"error_msg"] isKindOfClass:[NSString class]] ? object[@"error_msg"] : @"未知百度API错误";
+        NSString *scopeHint = (code == 52003 || code == 58002) ? @"；请确认百度控制台已开通通用文本翻译API（标准文本翻译），图片翻译权限不能替代" : @"";
+        completion(nil, [NSString stringWithFormat:@"百度通用文本翻译API错误 %@：%@%@", rawCode ?: @"未知", detail, scopeHint]);
+        return;
+    }
+    NSArray *rawResults = [object[@"trans_result"] isKindOfClass:[NSArray class]] ? object[@"trans_result"] : nil;
+    if (!rawResults) {
+        completion(nil, @"百度响应缺少 trans_result；没有使用任何图片翻译回退。");
+        return;
+    }
+    NSMutableArray<NSDictionary *> *results = [NSMutableArray array];
+    for (id item in rawResults) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *src = [item[@"src"] isKindOfClass:[NSString class]] ? item[@"src"] : nil;
+        NSString *dst = [item[@"dst"] isKindOfClass:[NSString class]] ? item[@"dst"] : nil;
+        if (src && dst) [results addObject:@{@"src": src, @"dst": dst}];
+    }
+    completion(results, nil);
+}
+
+#pragma mark - MD5
+
+- (NSString *)yu_fullscreentranslate_md5HexOfData:(NSData *)data {
+    unsigned char digest[CC_MD5_DIGEST_LENGTH];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CC_MD5(data.bytes, (CC_LONG)data.length, digest);
+#pragma clang diagnostic pop
+    NSMutableString *hex = [NSMutableString string];
+    for (int i = 0; i < CC_MD5_DIGEST_LENGTH; i++) {
+        [hex appendFormat:@"%02x", digest[i]];
+    }
+    return hex;
+}
+
+- (NSString *)yu_fullscreentranslate_md5HexOfString:(NSString *)string {
+    return [self yu_fullscreentranslate_md5HexOfData:[string dataUsingEncoding:NSUTF8StringEncoding]];
+}
+
+#pragma mark - HUD / alerts
+
+- (void)yu_fullscreentranslate_showHUD:(NSString *)message {
+    [self yu_fullscreentranslate_hideHUD];
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    _hudWindow = [[UIWindow alloc] initWithFrame:bounds];
+    _hudWindow.windowLevel = UIWindowLevelStatusBar + 30;
+    _hudWindow.backgroundColor = [UIColor clearColor];
+    _hudWindow.hidden = NO;
+    UIViewController *host = [[UIViewController alloc] init];
+    host.view.frame = bounds;
+    _hudWindow.rootViewController = host;
+
+    UIView *backdrop = [[UIView alloc] initWithFrame:CGRectMake(0, 0, bounds.size.width, bounds.size.height)];
+    backdrop.backgroundColor = [UIColor colorWithWhite:0 alpha:0.25];
+    backdrop.userInteractionEnabled = YES;
+    [host.view addSubview:backdrop];
+
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 160, 110)];
+    box.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
+    box.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.9];
+    box.layer.cornerRadius = 16;
+    [host.view addSubview:box];
+
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+    spinner.color = [UIColor whiteColor];
+    spinner.center = CGPointMake(80, 40);
+    [spinner startAnimating];
+    [box addSubview:spinner];
+
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(8, 68, 144, 30)];
+    label.text = message;
+    label.textColor = [UIColor whiteColor];
+    label.font = [UIFont systemFontOfSize:15];
+    label.textAlignment = NSTextAlignmentCenter;
+    [box addSubview:label];
+}
+
+- (void)yu_fullscreentranslate_hideHUD {
+    _hudWindow.hidden = YES;
+    _hudWindow.rootViewController = nil;
+    _hudWindow = nil;
+}
+
+- (void)yu_fullscreentranslate_showAlert:(NSString *)message {
+    UIWindow *window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.windowLevel = UIWindowLevelAlert;
+    window.hidden = NO;
+    UIViewController *host = [[UIViewController alloc] init];
+    window.rootViewController = host;
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"OCR 翻译"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        window.hidden = YES;
+        window.rootViewController = nil;
+    }]];
+    [host presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)yu_fullscreentranslate_finishWithError:(NSString *)message {
+    [self yu_fullscreentranslate_hideHUD];
+    _processing = NO;
+    [self yu_fullscreentranslate_showAlert:message];
+}
+
+@end

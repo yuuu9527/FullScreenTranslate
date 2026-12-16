@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    remove|deconfigure)
+        if command -v uicache >/dev/null 2>&1; then
+            uicache -u /Applications/YuFullScreenTranslateRegistration.app || true
+        fi
+        ;;
+esac
+exit 0
