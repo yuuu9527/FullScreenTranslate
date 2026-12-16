@@ -17,6 +17,10 @@ assert '#import <Vision/Vision.h>' in service and 'VNRecognizeTextRequest' in se
 assert 'VNRequestTextRecognitionLevelAccurate' in service
 assert 'VNRecognizeTextRequestRecognitionLevelAccurate' not in service
 assert 'UIImageJPEGRepresentation' not in service
+assert 'SBDefaultScreenshotProvider' not in service
+assert 'dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage")' in service
+assert 'if (![NSThread isMainThread])' in service
+assert service.index('UIImage *image = [self yu_fullscreentranslate_captureScreenshot];') < service.index('[self yu_fullscreentranslate_showHUD:@"翻译中..."];')
 assert 'multipart/form-data' not in service
 assert 'api/trans/sdk/picture' not in service
 assert 'request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding]' in service

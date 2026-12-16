@@ -2,7 +2,7 @@
 #import "YuFullScreenTranslateOverlay.h"
 #import "YuFullScreenTranslateConfig.h"
 #import "YuFullScreenTranslatePreferences.h"
-#import "YuFullScreenTranslatePrivate.h"
+#import <dlfcn.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Vision/Vision.h>
 #import <ImageIO/ImageIO.h>
@@ -170,6 +170,15 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 #pragma mark - Flow
 
 - (void)yu_fullscreentranslate_handleTrigger {
+    // URL handlers are not guaranteed to arrive on the main queue; keep every
+    // UIKit operation and the display capture on SpringBoard's main thread.
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self yu_fullscreentranslate_handleTrigger];
+        });
+        return;
+    }
+
     YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
     if (![config yu_fullscreentranslate_isEnabled]) {
         [self yu_fullscreentranslate_showAlert:@"请先到“设置 → 全屏翻译”启用插件。"];
@@ -187,82 +196,94 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
         return;
     }
     _processing = YES;
-    [self yu_fullscreentranslate_showHUD:@"翻译中..."];
 
-    // Capture must run on the main thread (SpringBoard private provider + UIKit drawing).
+    // Capture the composed display before creating our own HUD window, so OCR
+    // never sees a dimmed screen or a "translating" label.
     UIImage *image = [self yu_fullscreentranslate_captureScreenshot];
     if (!image) {
-        [self yu_fullscreentranslate_finishWithError:@"无法截取屏幕"];
+        [self yu_fullscreentranslate_finishWithError:@"无法取得有效的全屏截图；已停止，没有继续创建覆盖层。"];
         return;
     }
+    [self yu_fullscreentranslate_showHUD:@"翻译中..."];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf yu_fullscreentranslate_hideHUD];
-                _processing = NO;
-                if (errorMessage) {
-                    [weakSelf yu_fullscreentranslate_showAlert:errorMessage];
-                    return;
-                }
-                if (lines.count == 0) {
-                    [weakSelf yu_fullscreentranslate_showAlert:@"无法解析翻译结果"];
-                    return;
-                }
-                BOOL hasPartialTranslations = NO;
-                for (YuFullScreenTranslateLine *line in lines) {
-                    if (!line.translationAvailable) {
-                        hasPartialTranslations = YES;
-                        break;
+        @try {
+            [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [weakSelf yu_fullscreentranslate_hideHUD];
+                    _processing = NO;
+                    if (errorMessage) {
+                        [weakSelf yu_fullscreentranslate_showAlert:errorMessage];
+                        return;
                     }
-                }
-                BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_splitModeEnabled];
-                _overlay = [YuFullScreenTranslateOverlayWindow yu_fullscreentranslate_overlayWithScreenshot:image
-                                                                                                      lines:lines
-                                                                                                   splitMode:splitMode];
-                [_overlay yu_fullscreentranslate_show];
-                if (hasPartialTranslations) {
-                    [weakSelf yu_fullscreentranslate_showAlert:@"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
-                }
+                    if (lines.count == 0) {
+                        [weakSelf yu_fullscreentranslate_showAlert:@"无法解析翻译结果"];
+                        return;
+                    }
+                    BOOL hasPartialTranslations = NO;
+                    for (YuFullScreenTranslateLine *line in lines) {
+                        if (!line.translationAvailable) {
+                            hasPartialTranslations = YES;
+                            break;
+                        }
+                    }
+                    BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_splitModeEnabled];
+                    _overlay = [YuFullScreenTranslateOverlayWindow yu_fullscreentranslate_overlayWithScreenshot:image
+                                                                                                          lines:lines
+                                                                                                       splitMode:splitMode];
+                    [_overlay yu_fullscreentranslate_show];
+                    if (hasPartialTranslations) {
+                        [weakSelf yu_fullscreentranslate_showAlert:@"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
+                    }
+                });
+            }];
+        } @catch (NSException *exception) {
+            NSString *reason = exception.reason ?: @"未知异常";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf yu_fullscreentranslate_finishWithError:[NSString stringWithFormat:@"Vision 本地识别异常，已中止覆盖层：%@", reason]];
             });
-        }];
+        }
     });
 }
 
 #pragma mark - Screenshot
 
 - (UIImage *)yu_fullscreentranslate_captureScreenshot {
-    UIImage *image = nil;
-    Class providerClass = NSClassFromString(@"SBDefaultScreenshotProvider");
-    if (providerClass) {
-        @try {
-            id provider = [[providerClass alloc] initWithScreen:[UIScreen mainScreen]];
-            id shot = [provider captureScreenshot];
-            if ([shot isKindOfClass:[UIImage class]]) {
-                image = shot;
-            } else if ([shot respondsToSelector:@selector(size)] && [shot respondsToSelector:@selector(scale)]) {
-                image = shot; // behaves like UIImage (drawInRect:/size/scale)
-            }
-        } @catch (NSException *exception) {
-            image = nil;
-        }
+    // Use the same display-capture entry point already exercised by the
+    // companion SpringBoard tweak. Avoid guessing private Objective-C classes
+    // and selectors: a mismatch there can terminate SpringBoard itself.
+    UIImage *(*captureDisplay)(void) = (UIImage *(*)(void))dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
+    if (!captureDisplay) {
+        return nil;
     }
-    if (!image) {
-        UIGraphicsBeginImageContextWithOptions([UIScreen mainScreen].bounds.size, YES, [UIScreen mainScreen].scale);
-        NSMutableArray<UIWindow *> *allWindows = [NSMutableArray array];
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if ([scene isKindOfClass:[UIWindowScene class]]) {
-                [allWindows addObjectsFromArray:((UIWindowScene *)scene).windows];
-            }
-        }
-        for (UIWindow *window in allWindows) {
-            if (window.windowLevel >= UIWindowLevelAlert || window == self.overlay || window == self.floatingWindow) {
-                continue;
-            }
-            [window drawViewHierarchyInRect:window.bounds afterScreenUpdates:NO];
-        }
-        image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
+
+    UIImage *image = nil;
+    @try {
+        image = captureDisplay();
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+
+    if (![image isKindOfClass:[UIImage class]] || !image.CGImage ||
+        !isfinite(image.size.width) || !isfinite(image.size.height) ||
+        image.size.width <= 0 || image.size.height <= 0) {
+        return nil;
+    }
+
+    CGRect screen = UIScreen.mainScreen.bounds;
+    CGFloat screenWidth = screen.size.width;
+    CGFloat screenHeight = screen.size.height;
+    CGFloat imageWidth = image.size.width;
+    CGFloat imageHeight = image.size.height;
+    if (!isfinite(screenWidth) || !isfinite(screenHeight) || screenWidth <= 0 || screenHeight <= 0) {
+        return nil;
+    }
+    CGFloat screenRatio = screenWidth / screenHeight;
+    CGFloat imageRatio = imageWidth / imageHeight;
+    CGFloat inverseImageRatio = imageHeight / imageWidth;
+    if (!isfinite(imageRatio) || !isfinite(inverseImageRatio) ||
+        (fabs(imageRatio - screenRatio) > 0.06 && fabs(inverseImageRatio - screenRatio) > 0.06)) {
+        return nil;
     }
     return image;
 }
