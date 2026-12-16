@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import hashlib
 import plistlib
+import struct
 import subprocess
 import tempfile
 
@@ -25,6 +27,70 @@ for path in (
     'Applications/YuFullScreenTranslateRegistration.app/YuFullScreenTranslateRegistration',
 ):
     assert path in contents, f'missing packaged file: {path}'
+def verify_sha256_macho(path):
+    data = path.read_bytes()
+    magic_be = struct.unpack_from('>I', data, 0)[0]
+    if magic_be == 0xCAFEBABE:
+        count = struct.unpack_from('>I', data, 4)[0]
+        slices = []
+        for index in range(count):
+            cpu, subtype, offset, size, align = struct.unpack_from('>IIIII', data, 8 + index * 20)
+            slices.append((cpu, data[offset:offset + size]))
+    elif magic_be == 0xCAFEBABF:
+        count = struct.unpack_from('>I', data, 4)[0]
+        slices = []
+        for index in range(count):
+            cpu, subtype, offset, size, align = struct.unpack_from('>IIQQII', data, 8 + index * 32)
+            slices.append((cpu, data[offset:offset + size]))
+    else:
+        slices = [(0, data)]
+
+    assert slices, f'no Mach-O slices: {path}'
+    for cpu, image in slices:
+        raw_magic = struct.unpack_from('<I', image, 0)[0]
+        if raw_magic in (0xFEEDFACE, 0xFEEDFACF):
+            endian = '<'
+        elif struct.unpack_from('>I', image, 0)[0] in (0xFEEDFACE, 0xFEEDFACF):
+            endian = '>'
+        else:
+            raise AssertionError(f'not a Mach-O slice: {path}')
+        is64 = struct.unpack_from(endian + 'I', image, 0)[0] == 0xFEEDFACF
+        command_count = struct.unpack_from(endian + 'I', image, 16)[0]
+        cursor = 32 if is64 else 28
+        signature = None
+        for _ in range(command_count):
+            command, command_size = struct.unpack_from(endian + 'II', image, cursor)
+            if command == 0x1D:  # LC_CODE_SIGNATURE
+                signature = struct.unpack_from(endian + 'II', image, cursor + 8)
+            assert command_size >= 8
+            cursor += command_size
+        assert signature, f'missing LC_CODE_SIGNATURE: {path} cpu={cpu:#x}'
+        sig_offset, sig_size = signature
+        superblob = image[sig_offset:sig_offset + sig_size]
+        sb_magic, sb_length, blob_count = struct.unpack_from('>III', superblob, 0)
+        assert sb_magic == 0xFADE0CC0 and sb_length <= len(superblob), f'invalid signature superblob: {path}'
+        code_directory = None
+        for index in range(blob_count):
+            blob_type, blob_offset = struct.unpack_from('>II', superblob, 12 + index * 8)
+            blob_magic, blob_length = struct.unpack_from('>II', superblob, blob_offset)
+            if blob_type == 0 and blob_magic == 0xFADE0C02:
+                code_directory = superblob[blob_offset:blob_offset + blob_length]
+                break
+        assert code_directory, f'missing primary CodeDirectory: {path}'
+        version = struct.unpack_from('>I', code_directory, 8)[0]
+        hash_offset, code_slots, code_limit = struct.unpack_from('>III', code_directory, 16)[0], struct.unpack_from('>I', code_directory, 28)[0], struct.unpack_from('>I', code_directory, 32)[0]
+        hash_size, hash_type, page_exponent = struct.unpack_from('>BBB', code_directory, 36)[0], code_directory[37], code_directory[39]
+        assert hash_type == 2 and hash_size == 32, (
+            f'iOS-compatible SHA-256 CodeDirectory required: {path}, '
+            f'cpu={cpu:#x}, version={version:#x}, hashType={hash_type}, hashSize={hash_size}')
+        page_size = 1 << page_exponent
+        for slot in range(code_slots):
+            start = slot * page_size
+            end = min(start + page_size, code_limit)
+            expected = hashlib.sha256(image[start:end]).digest()
+            stored = code_directory[hash_offset + slot * hash_size:hash_offset + (slot + 1) * hash_size]
+            assert stored == expected, f'CodeDirectory page hash mismatch: {path}, cpu={cpu:#x}, slot={slot}'
+
 with tempfile.TemporaryDirectory() as directory:
     subprocess.check_call(['dpkg-deb', '-x', str(deb), directory])
     info = Path(directory) / 'Applications/YuFullScreenTranslateRegistration.app/Info.plist'
@@ -34,6 +100,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert 'hidden' in data.get('SBAppTags', [])
     assert float(data.get('MinimumOSVersion', '0')) >= 15.0
     dylib = Path(directory) / 'Library/MobileSubstrate/DynamicLibraries/YuFullScreenTranslate.dylib'
+    preference_executable = Path(directory) / 'Library/PreferenceBundles/YuFullScreenTranslatePrefs.bundle/YuFullScreenTranslatePrefs'
+    registration_executable = Path(directory) / 'Applications/YuFullScreenTranslateRegistration.app/YuFullScreenTranslateRegistration'
+    for executable in (dylib, preference_executable, registration_executable):
+        verify_sha256_macho(executable)
     blob = dylib.read_bytes()
     assert b'https://fanyi-api.baidu.com/api/trans/vip/translate' in blob
     assert b'api/trans/sdk/picture' not in blob

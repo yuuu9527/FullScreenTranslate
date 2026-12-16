@@ -31,6 +31,7 @@
 - 默认可用 `sh build.sh`，等价于 Roothide 构建；其他构建方案会明确拒绝。
 - GitHub Actions 从 `control` 读取基础版本 `5.3.0`，再附加 run number。
 - 本机静态检查不代表 Theos CI 编译通过，也不代表真机截图/注入/百度凭证已验收。
+- 2026-12-17：旧版安装包曾由旧版 `ldid` 生成 SHA-1 主签名，部分 iOS 设备会拒绝加载设置面板。修订版 CI 改用 `ldid2` 生成 SHA-256 CodeDirectory，并逐架构验证偏好面板、注册入口、主 tweak 的签名页哈希；安装时请升级到新的 run 版本，不要继续使用 `5.3.0-2`。
 
 百度接口参考：
 - [通用文本翻译 API 接入文档](https://api.fanyi.baidu.com/product/113)

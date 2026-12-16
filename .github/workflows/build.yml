@@ -44,12 +44,11 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld dpkg-dev xz-utils git curl libssl-dev make
-          if ! command -v ldid; then
-            echo "building ldid from source"
-            git clone --depth 1 https://github.com/xerub/ldid.git /tmp/ldid-src
-            cd /tmp/ldid-src && bash make.sh
-            sudo install -m755 /tmp/ldid-src/ldid /usr/local/bin/ldid
-          fi
+          # The legacy ldid executable emits SHA-1 CodeDirectories, rejected by iOS dyld.
+          # Build and install ldid2 under Theos' expected `ldid` name; it emits SHA-256.
+          git clone --depth 1 https://github.com/xerub/ldid.git /tmp/ldid-src
+          cd /tmp/ldid-src && bash make.sh
+          sudo install -m755 /tmp/ldid-src/ldid2 /usr/local/bin/ldid
           ldid 2>&1 | head -1 || true
 
       - name: Bump Package Version

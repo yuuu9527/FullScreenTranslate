@@ -32,6 +32,8 @@ assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not 
 assert 'Version: 5.3.0' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
+assert 'ldid2 /usr/local/bin/ldid' in workflow
+assert 'hash_type == 2 and hash_size == 32' in (ROOT / 'ci/verify-package.py').read_text()
 assert 'BASE_VERSION=' in workflow and '${BASE_VERSION}-${GITHUB_RUN_NUMBER}' in workflow
 assert 'yufullscreentranslate' in (ROOT / 'URLRegistration/Info.plist').read_text()
 
