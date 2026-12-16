@@ -14,6 +14,8 @@ workflow = (ROOT / ".github/workflows/build.yml").read_text()
 
 assert 'https://fanyi-api.baidu.com/api/trans/vip/translate' in service
 assert '#import <Vision/Vision.h>' in service and 'VNRecognizeTextRequest' in service
+assert 'VNRequestTextRecognitionLevelAccurate' in service
+assert 'VNRecognizeTextRequestRecognitionLevelAccurate' not in service
 assert 'UIImageJPEGRepresentation' not in service
 assert 'multipart/form-data' not in service
 assert 'api/trans/sdk/picture' not in service

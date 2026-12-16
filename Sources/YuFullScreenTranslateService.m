@@ -279,7 +279,7 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 
     YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
     VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
-    request.recognitionLevel = VNRecognizeTextRequestRecognitionLevelAccurate;
+    request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
     request.usesLanguageCorrection = YES;
     request.recognitionLanguages = [self yu_fullscreentranslate_recognitionLanguagesForDirection:config.yu_fullscreentranslate_translateDirection];
 
