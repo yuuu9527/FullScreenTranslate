@@ -35,7 +35,7 @@ static unsigned originalSensitiveErrorCalls;
 static NSURL *forwardedURL;
 static NSDictionary *forwardedOptions;
 static id forwardedConfiguration;
-static NSError *__autoreleasing *forwardedErrorSlot;
+static void *forwardedErrorSlot;
 static BOOL originalBoolResult;
 static NSError *sentinelError;
 static NSDictionary *sentinelDictionary;
@@ -124,7 +124,7 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
     originalWorkspaceErrorCalls++;
     forwardedURL = url;
     forwardedOptions = options;
-    forwardedErrorSlot = error;
+    forwardedErrorSlot = (void *)error;
     if (error) *error = sentinelError;
     return originalBoolResult;
 }
@@ -151,7 +151,7 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
     originalSensitiveErrorCalls++;
     forwardedURL = url;
     forwardedOptions = options;
-    forwardedErrorSlot = error;
+    forwardedErrorSlot = (void *)error;
     if (error) *error = sentinelError;
     return originalBoolResult;
 }
@@ -329,7 +329,7 @@ int main(void) {
         NSError *error = nil;
         CHECK([workspace openURL:webURL withOptions:options error:&error]);
         CHECK(originalWorkspaceErrorCalls == 1 && forwardedURL == webURL && forwardedOptions == options);
-        CHECK(forwardedErrorSlot == &error && error == sentinelError);
+        CHECK(forwardedErrorSlot == (void *)&error && error == sentinelError);
         error = sentinelError;
         CHECK([workspace openURL:floatingURL withOptions:options error:&error]);
         CHECK(originalWorkspaceErrorCalls == 1 && error == nil);
@@ -345,7 +345,7 @@ int main(void) {
         CHECK(originalSensitiveCalls == 1 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         error = nil;
         CHECK([workspace openSensitiveURL:diagnoseURL withOptions:options error:&error]);
-        CHECK(originalSensitiveErrorCalls == 1 && forwardedErrorSlot == &error && error == sentinelError);
+        CHECK(originalSensitiveErrorCalls == 1 && forwardedErrorSlot == (void *)&error && error == sentinelError);
         error = sentinelError;
         CHECK([workspace openSensitiveURL:fullURL withOptions:options error:&error]);
         CHECK(originalSensitiveErrorCalls == 1 && error == nil);

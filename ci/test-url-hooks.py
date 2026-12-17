@@ -94,7 +94,7 @@ def main() -> int:
         "YuFullScreenTranslateFixtureBadFlag",
         "YuFullScreenTranslateFixtureBadReturn",
         "repeated scan is idempotent",
-        "forwardedErrorSlot == &error",
+        "forwardedErrorSlot == (void *)&error",
         "workspaceCompletionIdentity",
         "uiCompletionIdentity",
     ):
