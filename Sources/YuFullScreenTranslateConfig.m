@@ -82,12 +82,6 @@ static void yu_fullscreentranslate_preferencesDidChange(CFNotificationCenterRef 
     return [value isKindOfClass:[NSNumber class]] ? [value boolValue] : NO;
 }
 
-- (NSInteger)yu_fullscreentranslate_triggerMode {
-    id value = [self yu_fullscreentranslate_valueForKey:@"triggerMode" defaultValue:@(0)];
-    NSInteger mode = [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : 0;
-    return mode < 0 || mode > 2 ? 0 : mode;
-}
-
 - (void)dealloc {
     CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                             (__bridge const void *)self);

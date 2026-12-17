@@ -1,13 +1,11 @@
 #import "YuFullScreenTranslateService.h"
 #import "YuFullScreenTranslateOverlay.h"
 #import "YuFullScreenTranslateConfig.h"
-#import "YuFullScreenTranslatePreferences.h"
 #import <dlfcn.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Vision/Vision.h>
 #import <ImageIO/ImageIO.h>
 #import <math.h>
-#import <objc/runtime.h>
 
 static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.baidu.com/api/trans/vip/translate";
 
@@ -15,10 +13,6 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 @property (nonatomic, assign) BOOL processing;
 @property (nonatomic, strong) UIWindow *hudWindow;
 @property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
-@property (nonatomic, strong) UIButton *floatingButton;
-@property (nonatomic, strong) UIWindow *floatingWindow;
-@property (nonatomic, assign) CGPoint floatingDragOffset;
-- (void)yu_fullscreentranslate_preferencesChanged:(NSNotification *)notification;
 @end
 
 @implementation YuFullScreenTranslateService
@@ -32,149 +26,12 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
     return instance;
 }
 
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        [[NSNotificationCenter defaultCenter] addObserver:self
-            selector:@selector(yu_fullscreentranslate_preferencesChanged:)
-            name:YuFullScreenTranslatePreferencesChanged object:nil];
-    }
-    return self;
-}
-
-- (void)yu_fullscreentranslate_preferencesChanged:(NSNotification *)notification {
-    (void)notification;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                if (window.screen == UIScreen.mainScreen && window.windowLevel == UIWindowLevelNormal) {
-                    [self yu_fullscreentranslate_installTriggersOnWindow:window];
-                }
-            }
-        }
-    });
-}
-
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
-
-#pragma mark - Triggers
-
-- (void)yu_fullscreentranslate_installTriggersOnWindow:(UIWindow *)window {
-    if (!window || window == self.floatingWindow || window == self.overlay || window == self.hudWindow) {
-        return;
-    }
-    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
-    NSInteger mode = [config yu_fullscreentranslate_isEnabled] ? [config yu_fullscreentranslate_triggerMode] : -1;
-
-    // Install exactly the selected SpringBoard gesture.
-    UITapGestureRecognizer *tripleTap = objc_getAssociatedObject(window, "yu_fullscreentranslate_tripleTap");
-    if (mode == 0) {
-        if (!tripleTap) {
-            tripleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleTrigger)];
-            tripleTap.numberOfTouchesRequired = 3;
-            tripleTap.numberOfTapsRequired = 2;
-            [window addGestureRecognizer:tripleTap];
-            objc_setAssociatedObject(window, "yu_fullscreentranslate_tripleTap", tripleTap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    } else if (tripleTap) {
-        [window removeGestureRecognizer:tripleTap];
-        objc_setAssociatedObject(window, "yu_fullscreentranslate_tripleTap", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    // Swipe starting from the top-right corner (mode 1).
-    UIPanGestureRecognizer *cornerPan = objc_getAssociatedObject(window, "yu_fullscreentranslate_cornerPan");
-    if (mode == 1) {
-        if (!cornerPan) {
-            cornerPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleCornerPan:)];
-            cornerPan.maximumNumberOfTouches = 1;
-            [window addGestureRecognizer:cornerPan];
-            objc_setAssociatedObject(window, "yu_fullscreentranslate_cornerPan", cornerPan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    } else if (cornerPan) {
-        [window removeGestureRecognizer:cornerPan];
-        objc_setAssociatedObject(window, "yu_fullscreentranslate_cornerPan", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-
-    // Floating trigger button (mode 2).
-    if (mode == 2) {
-        [self yu_fullscreentranslate_showFloatingButton];
-    } else {
-        [self yu_fullscreentranslate_hideFloatingButton];
-    }
-}
-
-- (void)yu_fullscreentranslate_handleCornerPan:(UIPanGestureRecognizer *)pan {
-    if (pan.state != UIGestureRecognizerStateBegan) {
-        return;
-    }
-    CGPoint location = [pan locationInView:pan.view];
-    CGSize size = pan.view.bounds.size;
-    if (location.x < size.width * 0.88 || location.y > size.height * 0.28) {
-        return;
-    }
-    [self yu_fullscreentranslate_handleTrigger];
-}
-
-- (void)yu_fullscreentranslate_showFloatingButton {
-    if (_floatingWindow) {
-        _floatingWindow.hidden = NO;
-        return;
-    }
-    CGRect frame = [UIScreen mainScreen].bounds;
-    CGFloat size = 52;
-    _floatingWindow = [[UIWindow alloc] initWithFrame:CGRectMake(frame.size.width - size - 12, frame.size.height * 0.45, size, size)];
-    _floatingWindow.windowLevel = UIWindowLevelStatusBar + 20;
-    _floatingWindow.backgroundColor = [UIColor clearColor];
-    _floatingWindow.hidden = NO;
-    _floatingWindow.userInteractionEnabled = YES;
-
-    UIViewController *host = [[UIViewController alloc] init];
-    host.view.frame = _floatingWindow.bounds;
-    _floatingWindow.rootViewController = host;
-
-    _floatingButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    _floatingButton.frame = host.view.bounds;
-    _floatingButton.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.9];
-    _floatingButton.layer.cornerRadius = size / 2;
-    _floatingButton.layer.borderColor = [UIColor whiteColor].CGColor;
-    _floatingButton.layer.borderWidth = 1;
-    _floatingButton.titleLabel.font = [UIFont systemFontOfSize:11];
-    [_floatingButton setTitle:@"翻译" forState:UIControlStateNormal];
-    [_floatingButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    [_floatingButton addTarget:self action:@selector(yu_fullscreentranslate_handleTrigger) forControlEvents:UIControlEventTouchUpInside];
-    [host.view addSubview:_floatingButton];
-
-    UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleFloatingDrag:)];
-    [_floatingButton addGestureRecognizer:drag];
-}
-
-- (void)yu_fullscreentranslate_handleFloatingDrag:(UIPanGestureRecognizer *)pan {
-    CGPoint translation = [pan translationInView:_floatingWindow];
-    if (pan.state == UIGestureRecognizerStateBegan) {
-        _floatingDragOffset = translation;
-    }
-    CGRect frame = _floatingWindow.frame;
-    frame.origin.x += translation.x;
-    frame.origin.y += translation.y;
-    _floatingWindow.frame = frame;
-    [pan setTranslation:CGPointZero inView:_floatingWindow];
-}
-
-- (void)yu_fullscreentranslate_hideFloatingButton {
-    _floatingWindow.hidden = YES;
-}
-
-#pragma mark - Flow
-
-- (void)yu_fullscreentranslate_handleTrigger {
+- (void)yu_fullscreentranslate_handleTriggerWithFloatingResult:(BOOL)floatingResult {
     // URL handlers are not guaranteed to arrive on the main queue; keep every
     // UIKit operation and the display capture on SpringBoard's main thread.
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self yu_fullscreentranslate_handleTrigger];
+            [self yu_fullscreentranslate_handleTriggerWithFloatingResult:floatingResult];
         });
         return;
     }
@@ -232,6 +89,9 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
                                                                                                           lines:lines
                                                                                                        splitMode:splitMode];
                     [_overlay yu_fullscreentranslate_show];
+                    if (floatingResult) {
+                        [_overlay yu_fullscreentranslate_showFloatingResult];
+                    }
                     if (hasPartialTranslations) {
                         [weakSelf yu_fullscreentranslate_showAlert:@"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
                     }

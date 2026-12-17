@@ -28,6 +28,7 @@
 @property (nonatomic, strong) UIButton *floatingExpandButton;
 @property (nonatomic, strong) UIButton *floatingCloseButton;
 @property (nonatomic, assign) BOOL isCollapsedToFloating;
+- (void)yu_fullscreentranslate_collapseToFloating;
 @end
 
 @implementation YuFullScreenTranslateOverlayWindow
@@ -65,6 +66,10 @@
 - (void)yu_fullscreentranslate_show {
     self.hidden = NO;
     [self makeKeyAndVisible];
+}
+
+- (void)yu_fullscreentranslate_showFloatingResult {
+    [self yu_fullscreentranslate_collapseToFloating];
 }
 
 - (void)yu_fullscreentranslate_dismiss {

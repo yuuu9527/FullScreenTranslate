@@ -5,6 +5,8 @@ import plistlib
 ROOT = Path(__file__).resolve().parents[1]
 service = (ROOT / "Sources/YuFullScreenTranslateService.m").read_text()
 overlay = (ROOT / "Sources/YuFullScreenTranslateOverlay.m").read_text()
+url_hook = (ROOT / "Hooks/YuFullScreenTranslateURL.xm").read_text()
+main_hook = (ROOT / "Hooks/YuFullScreenTranslateMain.xm").read_text()
 config = (ROOT / "Sources/YuFullScreenTranslateConfig.m").read_text()
 makefile = (ROOT / "Makefile").read_text()
 build = (ROOT / "build.sh").read_text()
@@ -26,6 +28,12 @@ assert 'api/trans/sdk/picture' not in service
 assert 'request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding]' in service
 assert 'NSURLSessionTaskDelegate' in service and 'willPerformHTTPRedirection' in service
 assert 'URLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil]' in service
+assert 'yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)' in url_hook
+assert 'isEqualToString:@"full"' in url_hook
+assert 'yu_fullscreentranslate_showFloatingResult' in service and 'if (floatingResult)' in service
+assert '%hook' not in main_hook
+assert 'triggerMode' not in service + config + main_hook
+assert 'UITapGestureRecognizer' not in service and 'installTriggersOnWindow' not in service + main_hook
 assert 'allowBaiduTextTranslation' in config and 'defaultValue:@(NO)' in config
 assert '_showTranslationText = YES;' in overlay
 assert 'view.showsTranslation = _showTranslationText;' in overlay
@@ -36,7 +44,7 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.0' in control
+assert 'Version: 5.4.1' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
 assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow
@@ -51,4 +59,6 @@ with settings_path.open('rb') as f:
 items = settings['items']
 consent = next(i for i in items if i.get('key') == 'allowBaiduTextTranslation')
 assert consent['default'] is False
-print('PASS: on-device Vision OCR; text-only HTTPS API; default-off consent; opaque original-position overlay with draggable floating result panel; Roothide metadata and URL registration')
+assert not any(item.get('key') == 'triggerMode' for item in items)
+assert any('yufullscreentranslate://translate' in item.get('footerText', '') for item in items)
+print('PASS: Vision OCR; text-only HTTPS consent; URL-only trigger with direct floating result; obsolete gestures removed; Roothide metadata')

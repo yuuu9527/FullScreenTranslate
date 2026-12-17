@@ -19,26 +19,8 @@
 
         <dict>
             <key>cell</key><string>PSGroupCell</string>
-            <key>label</key><string>触发方式</string>
-        </dict>
-        <dict>
-            <key>cell</key><string>PSSegmentCell</string>
-            <key>label</key><string>触发手势</string>
-            <key>key</key><string>triggerMode</string>
-            <key>defaults</key><string>com.yu.fullscreentranslate</string>
-            <key>default</key><integer>0</integer>
-            <key>validTitles</key>
-            <array>
-                <string>三指双击</string>
-                <string>右上角横滑</string>
-                <string>悬浮按钮</string>
-            </array>
-            <key>validValues</key>
-            <array>
-                <integer>0</integer>
-                <integer>1</integer>
-                <integer>2</integer>
-            </array>
+            <key>label</key><string>URL 触发</string>
+            <key>footerText</key><string>仅保留 URL 触发。在 OneStepX 使用 yufullscreentranslate://translate，完成后自动显示可拖动悬浮译窗；需要全屏结果时加 ?mode=full。</string>
         </dict>
 
         <dict>

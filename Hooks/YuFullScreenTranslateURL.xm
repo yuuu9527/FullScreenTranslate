@@ -12,9 +12,21 @@ static BOOL yu_fullscreentranslate_isTranslateURL(NSURL *url) {
         [url.host.lowercaseString isEqualToString:@"translate"];
 }
 
+static BOOL yu_fullscreentranslate_showResultAsFloating(NSURL *url) {
+    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
+    for (NSURLQueryItem *item in components.queryItems) {
+        if ([item.name.lowercaseString isEqualToString:@"mode"] &&
+            [item.value.lowercaseString isEqualToString:@"full"]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
 static void yu_fullscreentranslate_sbOpenVoid(id self, SEL selector, NSURL *url) {
     if (yu_fullscreentranslate_isTranslateURL(url)) {
-        [[YuFullScreenTranslateService yu_fullscreentranslate_shared] yu_fullscreentranslate_handleTrigger];
+        [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
+            yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)];
         return;
     }
     yu_fullscreentranslate_originalSBOpenVoid(self, selector, url);
@@ -22,7 +34,8 @@ static void yu_fullscreentranslate_sbOpenVoid(id self, SEL selector, NSURL *url)
 
 static BOOL yu_fullscreentranslate_sbOpenBool(id self, SEL selector, NSURL *url) {
     if (yu_fullscreentranslate_isTranslateURL(url)) {
-        [[YuFullScreenTranslateService yu_fullscreentranslate_shared] yu_fullscreentranslate_handleTrigger];
+        [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
+            yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)];
         return YES;
     }
     return yu_fullscreentranslate_originalSBOpenBool(self, selector, url);

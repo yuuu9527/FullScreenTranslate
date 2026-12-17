@@ -18,5 +18,6 @@
                                                        lines:(NSArray<YuFullScreenTranslateLine *> *)lines
                                                     splitMode:(BOOL)splitMode;
 - (void)yu_fullscreentranslate_show;
+- (void)yu_fullscreentranslate_showFloatingResult;
 - (void)yu_fullscreentranslate_dismiss;
 @end
