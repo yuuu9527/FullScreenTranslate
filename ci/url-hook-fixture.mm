@@ -165,15 +165,6 @@ static Class yu_fullscreentranslate_fixtureClass(NSString *name) {
     return Nil; // Never fall through to host macOS private/system classes.
 }
 
-static void fixtureDumpMethod(Class klass, NSString *label, NSString *name) {
-    SEL selector = NSSelectorFromString(name);
-    Method method = klass ? class_getInstanceMethod(klass, selector) : NULL;
-    fprintf(stderr, "fixture method %s class=%p method=%p types=%s args=%u\\n",
-            label.UTF8String, klass, method, method ? method_getTypeEncoding(method) : "(none)",
-            method ? method_getNumberOfArguments(method) : 0);
-    fflush(stderr);
-}
-
 static void MSHookMessageEx(Class klass, SEL selector, IMP replacement, IMP *original) {
     Method method = klass ? class_getInstanceMethod(klass, selector) : NULL;
     CHECK(method != NULL);
@@ -253,10 +244,6 @@ int main(void) {
         Class springBoardClass = yu_fullscreentranslate_fixtureClass(@"SpringBoard");
         CHECK(springBoardClass == YuFullScreenTranslateFixtureSpringBoard.class);
         Class productionSpringBoard = YuFullScreenTranslateFixtureSpringBoard.class;
-        fixtureDumpMethod(productionSpringBoard, @"SpringBoard one", @"applicationOpenURL:");
-        fixtureDumpMethod(productionSpringBoard, @"SpringBoard public", @"applicationOpenURL:publicURLsOnly:");
-        fixtureDumpMethod(YuFullScreenTranslateFixtureApplication.class, @"Application", @"applicationOpenURL:");
-        fixtureDumpMethod(YuFullScreenTranslateFixtureWorkspace.class, @"Workspace", @"openURL:withOptions:error:");
         CHECK(class_addMethod(productionSpringBoard,
             NSSelectorFromString(@"applicationOpenURL:publicURLsOnly:"),
             (IMP)publicVoidOriginal, "v@:r@\"NSURL\"rB"));
