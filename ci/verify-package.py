@@ -126,9 +126,7 @@ with tempfile.TemporaryDirectory() as directory:
                    b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.float'):
         assert marker in blob, f'missing URL hook marker: {marker!r}'
     registration_blob = registration_executable.read_bytes()
-    assert 'URL 注册入口可正常打开'.encode('utf-8') in registration_blob
-    assert '未被 SpringBoard 插件拦截'.encode('utf-8') in registration_blob
-    assert b'notify_post' not in registration_blob
+    assert b'notify_post' not in registration_blob, 'diagnostic helper must not silently claim dispatch success'
     assert b'https://fanyi-api.baidu.com/api/trans/vip/translate' in blob
     assert b'api/trans/sdk/picture' not in blob
     assert b'multipart/form-data' not in blob
