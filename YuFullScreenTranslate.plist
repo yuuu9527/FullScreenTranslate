@@ -5,7 +5,13 @@
     <key>Filter</key>
     <dict>
         <key>Bundles</key>
-        <array><string>com.apple.springboard</string></array>
+        <array>
+            <string>com.apple.springboard</string>
+            <string>com.apple.UIKit</string>
+            <string>com.apple.ActionKit</string>
+            <string>com.apple.shortcuts</string>
+            <string>com.wkk.onestepx</string>
+        </array>
     </dict>
 </dict>
 </plist>

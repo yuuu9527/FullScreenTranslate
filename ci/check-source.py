@@ -7,6 +7,7 @@ service = (ROOT / "Sources/YuFullScreenTranslateService.m").read_text()
 overlay = (ROOT / "Sources/YuFullScreenTranslateOverlay.m").read_text()
 url_hook = (ROOT / "Hooks/YuFullScreenTranslateURL.xm").read_text()
 main_hook = (ROOT / "Hooks/YuFullScreenTranslateMain.xm").read_text()
+registration = (ROOT / "URLRegistration/main.m").read_text()
 config = (ROOT / "Sources/YuFullScreenTranslateConfig.m").read_text()
 makefile = (ROOT / "Makefile").read_text()
 build = (ROOT / "build.sh").read_text()
@@ -29,6 +30,13 @@ assert 'request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding]' 
 assert 'NSURLSessionTaskDelegate' in service and 'willPerformHTTPRedirection' in service
 assert 'URLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil]' in service
 assert 'yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)' in url_hook
+assert 'applicationOpenURL:' in url_hook and 'openURL:options:completionHandler:' in url_hook
+assert 'openURL:withOptions:error:' in url_hook and 'openURL:configuration:completionHandler:' in url_hook
+assert '_dyld_register_func_for_add_image' in url_hook and 'UIApplicationDidFinishLaunchingNotification' in url_hook
+assert 'notify_register_dispatch' in url_hook and 'com.yu.fullscreentranslate.url.float' in url_hook
+assert 'notify_post(name)' in registration and 'UIApplicationLaunchOptionsURLKey' in registration
+assert 'openURL:(NSURL *)url' in registration
+assert 'com.wkk.onestepx' in (ROOT / 'YuFullScreenTranslate.plist').read_text()
 assert 'isEqualToString:@"full"' in url_hook
 assert 'yu_fullscreentranslate_showFloatingResult' in service and 'if (floatingResult)' in service
 assert '%hook' not in main_hook
@@ -44,7 +52,7 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.1' in control
+assert 'Version: 5.4.2' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
 assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow

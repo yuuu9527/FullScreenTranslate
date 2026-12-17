@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.1-'), field('Version')
+assert field('Version').startswith('5.4.2-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
@@ -111,12 +111,23 @@ with tempfile.TemporaryDirectory() as directory:
     assert 'yufullscreentranslate' in schemes
     assert 'hidden' in data.get('SBAppTags', [])
     assert float(data.get('MinimumOSVersion', '0')) >= 15.0
+    hook_filter = Path(directory) / 'Library/MobileSubstrate/DynamicLibraries/YuFullScreenTranslate.plist'
+    filter_data = plistlib.loads(hook_filter.read_bytes())
+    hosts = filter_data['Filter']['Bundles']
+    for host in ('com.apple.springboard', 'com.apple.shortcuts', 'com.apple.ActionKit', 'com.wkk.onestepx'):
+        assert host in hosts, f'missing URL host injection filter: {host}'
     dylib = Path(directory) / 'Library/MobileSubstrate/DynamicLibraries/YuFullScreenTranslate.dylib'
     preference_executable = Path(directory) / 'Library/PreferenceBundles/YuFullScreenTranslatePrefs.bundle/YuFullScreenTranslatePrefs'
     registration_executable = Path(directory) / 'Applications/YuFullScreenTranslateRegistration.app/YuFullScreenTranslateRegistration'
     for executable in (dylib, preference_executable, registration_executable):
         verify_sha256_macho(executable)
     blob = dylib.read_bytes()
+    for marker in (b'applicationOpenURL:', b'openURL:options:completionHandler:',
+                   b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.float'):
+        assert marker in blob, f'missing URL hook marker: {marker!r}'
+    registration_blob = registration_executable.read_bytes()
+    assert b'com.yu.fullscreentranslate.url.float' in registration_blob
+    assert b'com.yu.fullscreentranslate.url.full' in registration_blob
     assert b'https://fanyi-api.baidu.com/api/trans/vip/translate' in blob
     assert b'api/trans/sdk/picture' not in blob
     assert b'multipart/form-data' not in blob
