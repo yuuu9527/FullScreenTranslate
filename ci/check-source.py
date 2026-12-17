@@ -17,7 +17,10 @@ workflow = (ROOT / ".github/workflows/build.yml").read_text()
 
 assert 'https://fanyi-api.baidu.com/api/trans/vip/translate' in service
 assert '#import <Vision/Vision.h>' in service and 'VNRecognizeTextRequest' in service
-assert 'VNRequestTextRecognitionLevelAccurate' in service
+assert 'Vision 本地文字识别失败' in service
+assert 'CGBitmapContextCreate' in service and 'kCGImageAlphaPremultipliedLast' in service
+assert 'VNRequestTextRecognitionLevelFast' in service
+assert 'yu_fullscreentranslate_ocrLanguagesForDirection' in service
 assert 'VNRecognizeTextRequestRecognitionLevelAccurate' not in service
 assert 'UIImageJPEGRepresentation' not in service
 assert 'SBDefaultScreenshotProvider' not in service
@@ -63,7 +66,7 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.5' in control
+assert 'Version: 5.4.6' in control
 assert 'initWithWindowScene' in service and 'yu_fullscreentranslate_activeScene' in service
 assert 'initWithWindowScene' in overlay
 assert 'initWithWindowScene' in registration

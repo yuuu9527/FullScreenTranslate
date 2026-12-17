@@ -29,7 +29,7 @@
 - 包 ID：`com.yu.fullscreentranslate`（保持旧包身份以便升级）。
 - 最低部署：iOS 15.0；编译 SDK：iPhoneOS 16.5；构建方案：仅 Roothide。
 - 默认可用 `sh build.sh`，等价于 Roothide 构建；其他构建方案会明确拒绝。
-- GitHub Actions 从 `control` 读取基础版本 `5.4.5`，再附加 run number；修复分支手动触发只构建并上传 artifact，不创建 Release。
+- GitHub Actions 从 `control` 读取基础版本 `5.4.6`，再附加 run number；修复分支手动触发只构建并上传 artifact，不创建 Release。
 - 构建在 macOS/Xcode 环境中使用 Homebrew `ldid`，签名后必须包含 iOS 可加载的扩展 CodeDirectory（v0x20400 或更高）和 SHA-256 页哈希；CI 对主插件、设置面板与 URL 注册入口逐架构检查。
 - URL 入口覆盖 OneStepX 的 SpringBoard 转发和 UIApplication/LaunchServices/快捷指令调用；若未被 Hook 拦截，系统会启动可见的 URL 诊断 App，显示“请求到达但未消费”，而不是静默退出。`yufullscreentranslate://diagnose` 可单测 scheme 注册。诊断 App 不截屏、不识别、不联网。真实宿主注入仍需设备验证。
 - 本机静态检查不代表 Theos CI 编译通过，也不代表真机截图/注入/百度凭证已验收。

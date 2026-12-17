@@ -5,6 +5,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <Vision/Vision.h>
 #import <ImageIO/ImageIO.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
 
 static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.baidu.com/api/trans/vip/translate";
@@ -196,20 +197,72 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
 
 #pragma mark - On-device Vision OCR and Baidu text API
 
-- (void)yu_fullscreentranslate_recognizeAndTranslateImage:(UIImage *)image
-                                                progress:(void (^)(NSString *))progress
-                                              completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
-    CGImageRef cgImage = image.CGImage;
-    if (!cgImage) {
-        completion(nil, @"截图没有可供本地OCR处理的像素数据");
-        return;
-    }
+- (UIImage *)yu_fullscreentranslate_visionImageFromImage:(UIImage *)image {
+    CGImageRef source = image.CGImage;
+    if (!source) return nil;
 
-    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    size_t sourceWidth = CGImageGetWidth(source);
+    size_t sourceHeight = CGImageGetHeight(source);
+    if (sourceWidth == 0 || sourceHeight == 0) return nil;
+
+    // _UICreateScreenUIImage may return a wide-gamut or high-resolution image
+    // that Vision 16.x rejects with the opaque "Error computing NN outputs."
+    // Feed Vision a bounded, standard 8-bit premultiplied-RGB image instead.
+    const CGFloat maxDimension = 2048.0;
+    CGFloat scale = MIN(1.0, maxDimension / MAX((CGFloat)sourceWidth, (CGFloat)sourceHeight));
+    size_t width = MAX((size_t)1, (size_t)llround((CGFloat)sourceWidth * scale));
+    size_t height = MAX((size_t)1, (size_t)llround((CGFloat)sourceHeight * scale));
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!colorSpace) return nil;
+    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4,
+        colorSpace, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(colorSpace);
+    if (!context) return nil;
+
+    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+    CGContextSetShouldAntialias(context, false);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
+    CGImageRef normalized = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    if (!normalized) return nil;
+
+    UIImage *result = [UIImage imageWithCGImage:normalized scale:image.scale orientation:image.imageOrientation];
+    CGImageRelease(normalized);
+    return result;
+}
+
+- (BOOL)yu_fullscreentranslate_performOCROnImage:(UIImage *)image
+                                      languages:(NSArray<NSString *> *)languages
+                                   recognitionLevel:(VNRequestTextRecognitionLevel)level
+                                     observations:(NSArray<VNRecognizedTextObservation *> **)observations
+                                            error:(NSError **)error {
     VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
-    request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-    request.usesLanguageCorrection = YES;
-    request.recognitionLanguages = [self yu_fullscreentranslate_recognitionLanguagesForDirection:config.yu_fullscreentranslate_translateDirection];
+    request.recognitionLevel = level;
+    request.usesLanguageCorrection = (level == VNRequestTextRecognitionLevelAccurate);
+    if (languages.count > 0) {
+        NSError *supportedError = nil;
+        NSArray<NSString *> *supported = [request supportedRecognitionLanguagesAndReturnError:&supportedError];
+        if (supported.count > 0) {
+            NSMutableArray<NSString *> *available = [NSMutableArray array];
+            for (NSString *language in languages) {
+                if ([supported containsObject:language]) [available addObject:language];
+            }
+            if (available.count == 0) {
+                if (error) *error = supportedError ?: [NSError errorWithDomain:@"com.yu.fullscreentranslate.ocr"
+                    code:1 userInfo:@{NSLocalizedDescriptionKey: @"当前 Vision 版本不支持所选识别语言"}];
+                if (observations) *observations = @[];
+                return NO;
+            }
+            request.recognitionLanguages = available;
+        } else if (supportedError) {
+            if (error) *error = supportedError;
+            if (observations) *observations = @[];
+            return NO;
+        } else {
+            request.recognitionLanguages = languages;
+        }
+    }
 
     CGImagePropertyOrientation orientation = kCGImagePropertyOrientationUp;
     switch (image.imageOrientation) {
@@ -223,14 +276,96 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
         case UIImageOrientationUp: default: orientation = kCGImagePropertyOrientationUp; break;
     }
 
-    NSError *visionError = nil;
-    VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:cgImage orientation:orientation options:@{}];
-    if (![handler performRequests:@[request] error:&visionError]) {
-        completion(nil, [NSString stringWithFormat:@"Apple Vision 本地文字识别失败：%@", visionError.localizedDescription ?: @"未知错误"]);
+    VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image.CGImage
+                                                                            orientation:orientation
+                                                                                options:@{}];
+    BOOL success = [handler performRequests:@[request] error:error];
+    NSArray *results = [request.results isKindOfClass:[NSArray class]] ? request.results : @[];
+    if (observations) *observations = results;
+    return success;
+}
+
+- (NSArray<NSString *> *)yu_fullscreentranslate_ocrLanguagesForDirection:(NSInteger)direction {
+    switch (direction) {
+        case 1: return @[@"zh-Hans"];
+        case 2: return @[@"en-US"];
+        case 3: return @[@"ja-JP"];
+        case 4: return @[@"ko-KR"];
+        default: return @[@"zh-Hans", @"en-US", @"ja-JP", @"ko-KR"];
+    }
+}
+
+- (void)yu_fullscreentranslate_recognizeAndTranslateImage:(UIImage *)image
+                                                progress:(void (^)(NSString *))progress
+                                              completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
+    UIImage *visionImage = [self yu_fullscreentranslate_visionImageFromImage:image];
+    if (!visionImage || !visionImage.CGImage) {
+        completion(nil, @"无法将屏幕图像转换为 Vision 可处理的标准格式；没有发送任何数据。");
         return;
     }
 
-    NSArray<VNRecognizedTextObservation *> *observations = [request.results isKindOfClass:[NSArray class]] ? request.results : @[];
+    YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
+    NSArray<NSString *> *languages = [self yu_fullscreentranslate_ocrLanguagesForDirection:config.yu_fullscreentranslate_translateDirection];
+    NSArray<VNRecognizedTextObservation *> *observations = nil;
+    NSError *visionError = nil;
+
+    // Try the high-quality path first. Older Vision revisions can fail on the
+    // original display image or on a mixed-language model bundle.
+    BOOL recognized = [self yu_fullscreentranslate_performOCROnImage:visionImage
+                                                           languages:languages
+                                                        recognitionLevel:VNRequestTextRecognitionLevelAccurate
+                                                          observations:&observations
+                                                                 error:&visionError];
+    if (!recognized || observations.count == 0) {
+        NSError *fastError = nil;
+        NSArray<VNRecognizedTextObservation *> *fastObservations = nil;
+        BOOL fastRecognized = [self yu_fullscreentranslate_performOCROnImage:visionImage
+                                                                    languages:languages
+                                                                 recognitionLevel:VNRequestTextRecognitionLevelFast
+                                                                   observations:&fastObservations
+                                                                          error:&fastError];
+        if (fastRecognized && fastObservations.count > 0) {
+            observations = fastObservations;
+            recognized = YES;
+            visionError = nil;
+        } else if (fastError) {
+            visionError = fastError;
+        }
+    }
+
+    // If the mixed-language model still fails, retry one language at a time.
+    // This avoids a Vision 16.x NN failure caused by an unavailable model while
+    // retaining useful OCR for screens that contain more than one language.
+    if (!recognized || observations.count == 0) {
+        NSArray<VNRecognizedTextObservation *> *best = nil;
+        for (NSString *language in languages) {
+            NSError *singleError = nil;
+            NSArray<VNRecognizedTextObservation *> *single = nil;
+            BOOL singleRecognized = [self yu_fullscreentranslate_performOCROnImage:visionImage
+                                                                           languages:@[language]
+                                                                        recognitionLevel:VNRequestTextRecognitionLevelFast
+                                                                          observations:&single
+                                                                                 error:&singleError];
+            if (singleRecognized && single.count > (best ?: @[]).count) best = single;
+            if (!best && singleError) visionError = singleError;
+        }
+        if (best.count > 0) {
+            observations = best;
+            recognized = YES;
+            visionError = nil;
+        }
+    }
+
+    if (observations.count == 0) {
+        if (visionError) {
+            completion(nil, [NSString stringWithFormat:@"Apple Vision 本地文字识别失败：%@",
+                visionError.localizedDescription ?: @"未知错误"]);
+        } else {
+            completion(nil, @"Apple Vision 未在当前屏幕识别到可翻译文字；没有发送任何数据。");
+        }
+        return;
+    }
+
     NSArray<VNRecognizedTextObservation *> *ordered = [observations sortedArrayUsingComparator:^NSComparisonResult(VNRecognizedTextObservation *a, VNRecognizedTextObservation *b) {
         CGRect ba = a.boundingBox, bb = b.boundingBox;
         CGFloat verticalTolerance = MAX(ba.size.height, bb.size.height) * 0.5;
@@ -240,8 +375,8 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
         return CGRectGetMinX(ba) < CGRectGetMinX(bb) ? NSOrderedAscending : (CGRectGetMinX(ba) > CGRectGetMinX(bb) ? NSOrderedDescending : NSOrderedSame);
     }];
 
-    // UIImage.size * scale describes the visually oriented pixel dimensions;
-    // Vision's normalized boxes are converted to top-left-origin image pixels.
+    // Coordinates remain relative to the original screenshot, not the bounded
+    // copy passed to Vision; normalized Vision boxes are therefore scaled back.
     CGFloat pixelWidth = image.size.width * MAX(image.scale, 1.0);
     CGFloat pixelHeight = image.size.height * MAX(image.scale, 1.0);
     NSMutableArray<YuFullScreenTranslateLine *> *lines = [NSMutableArray array];
@@ -259,7 +394,6 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
         line.src = text;
         line.dst = @"";
         line.translationAvailable = NO;
-        // Keep original pixel-space corners; rendering derives a padded mask from them.
         line.points = @[
             [NSValue valueWithCGPoint:CGPointMake(left, top)],
             [NSValue valueWithCGPoint:CGPointMake(right, top)],
@@ -278,16 +412,6 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
     }
     NSArray<NSString *> *pair = [self yu_fullscreentranslate_languagePairForDirection:config.yu_fullscreentranslate_translateDirection];
     [self yu_fullscreentranslate_translateLines:lines index:0 from:pair[0] to:pair[1] completion:completion];
-}
-
-- (NSArray<NSString *> *)yu_fullscreentranslate_recognitionLanguagesForDirection:(NSInteger)direction {
-    switch (direction) {
-        case 1: return @[@"zh-Hans"];
-        case 2: return @[@"en-US"];
-        case 3: return @[@"ja-JP"];
-        case 4: return @[@"ko-KR"];
-        default: return @[@"zh-Hans", @"en-US", @"ja-JP", @"ko-KR"];
-    }
 }
 
 - (NSArray<NSString *> *)yu_fullscreentranslate_languagePairForDirection:(NSInteger)direction {
