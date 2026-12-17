@@ -34,6 +34,20 @@ static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
     return scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:frame];
 }
 
+static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
+    if (![value isKindOfClass:[NSString class]]) return @"";
+    NSMutableString *clean = [NSMutableString stringWithCapacity:value.length];
+    NSCharacterSet *ignored = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    for (NSUInteger index = 0; index < value.length; index++) {
+        unichar character = [value characterAtIndex:index];
+        // Keys copied from a browser/password manager can contain a BOM or
+        // zero-width space that is invisible in the secure preference cell.
+        if ([ignored characterIsMember:character] || character == 0x200B || character == 0xFEFF) continue;
+        [clean appendFormat:@"%C", character];
+    }
+    return clean;
+}
+
 @implementation YuFullScreenTranslateService
 
 + (instancetype)yu_fullscreentranslate_shared {
@@ -519,8 +533,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
                                          to:(NSString *)to
                                  completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
     YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
-    NSString *appId = config.yu_fullscreentranslate_appId;
-    NSString *secretKey = config.yu_fullscreentranslate_secretKey;
+    NSString *appId = yu_fullscreentranslate_cleanCredential(config.yu_fullscreentranslate_appId);
+    NSString *secretKey = yu_fullscreentranslate_cleanCredential(config.yu_fullscreentranslate_secretKey);
     if (![config yu_fullscreentranslate_allowsBaiduTextTranslation]) {
         completion(nil, @"文字上传许可已关闭；已阻止百度请求，屏幕截图仍不会上传。");
         return;
@@ -602,6 +616,11 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     if (code != 0 && code != 52000) {
         NSString *detail = [object[@"error_msg"] isKindOfClass:[NSString class]] ? object[@"error_msg"] : @"未知百度API错误";
         NSString *scopeHint = (code == 52003 || code == 58002) ? @"；请确认百度控制台已开通通用文本翻译API（标准文本翻译），图片翻译权限不能替代" : @"";
+        if (code == 54001) {
+            detail = [NSString stringWithFormat:@"%@（已读取 App ID %lu 字符、Secret Key %lu 字符；密钥内容不会显示）",
+                detail, (unsigned long)yu_fullscreentranslate_cleanCredential([YuFullScreenTranslateConfig yu_fullscreentranslate_shared].yu_fullscreentranslate_appId).length,
+                (unsigned long)yu_fullscreentranslate_cleanCredential([YuFullScreenTranslateConfig yu_fullscreentranslate_shared].yu_fullscreentranslate_secretKey).length];
+        }
         completion(nil, [NSString stringWithFormat:@"百度通用文本翻译API错误 %@：%@%@", rawCode ?: @"未知", detail, scopeHint]);
         return;
     }
