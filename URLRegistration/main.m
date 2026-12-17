@@ -1,50 +1,19 @@
 #import <UIKit/UIKit.h>
-#import <notify.h>
 
-static BOOL yu_fullscreentranslate_isTranslationURL(NSURL *url) {
-    return [url.scheme.lowercaseString isEqualToString:@"yufullscreentranslate"] &&
-        [url.host.lowercaseString isEqualToString:@"translate"];
-}
-
-static BOOL yu_fullscreentranslate_forwardURL(NSURL *url) {
-    if (!yu_fullscreentranslate_isTranslationURL(url)) return NO;
-    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-    BOOL fullScreen = NO;
-    for (NSURLQueryItem *item in components.queryItems) {
-        if ([item.name.lowercaseString isEqualToString:@"mode"] &&
-            [item.value.lowercaseString isEqualToString:@"full"]) {
-            fullScreen = YES;
-        }
-    }
-    const char *name = fullScreen
-        ? "com.yu.fullscreentranslate.url.full"
-        : "com.yu.fullscreentranslate.url.float";
-    return notify_post(name) == NOTIFY_STATUS_OK;
+static BOOL yu_fullscreentranslate_isURL(NSURL *url) {
+    return [url.scheme.lowercaseString isEqualToString:@"yufullscreentranslate"] && url.host.length > 0;
 }
 
 @interface YuFullScreenTranslateRegistrationDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
+- (void)yu_fullscreentranslate_showDiagnosticForURL:(NSURL *)url;
 @end
 
 @implementation YuFullScreenTranslateRegistrationDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-    NSURL *launchURL = options[UIApplicationLaunchOptionsURLKey];
-    if (launchURL && yu_fullscreentranslate_forwardURL(launchURL)) {
-        return YES;
-    }
-
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    UIViewController *controller = [[UIViewController alloc] init];
-    controller.view.backgroundColor = UIColor.systemBackgroundColor;
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds, 28, 40)];
-    label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    label.numberOfLines = 0;
-    label.textAlignment = NSTextAlignmentCenter;
-    label.text = @"这是全屏翻译的 URL 注册入口。正常情况下链接会由已注入的 SpringBoard 插件直接处理。若此页由链接打开，请确认已安装新版、启用 SpringBoard 注入并注销设备。此辅助入口只转发触发命令，不截屏或发送内容。";
-    [controller.view addSubview:label];
-    self.window.rootViewController = controller;
-    [self.window makeKeyAndVisible];
     (void)application;
+    NSURL *launchURL = options[UIApplicationLaunchOptionsURLKey];
+    if (launchURL) [self yu_fullscreentranslate_showDiagnosticForURL:launchURL];
     return YES;
 }
 
@@ -52,7 +21,28 @@ static BOOL yu_fullscreentranslate_forwardURL(NSURL *url) {
             options:(NSDictionary<UIApplicationOpenURLOptionsKey, id> *)options {
     (void)application;
     (void)options;
-    return yu_fullscreentranslate_forwardURL(url);
+    if (!yu_fullscreentranslate_isURL(url)) return NO;
+    [self yu_fullscreentranslate_showDiagnosticForURL:url];
+    return YES;
+}
+
+- (void)yu_fullscreentranslate_showDiagnosticForURL:(NSURL *)url {
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.windowLevel = UIWindowLevelAlert;
+    UIViewController *controller = [[UIViewController alloc] init];
+    controller.view.backgroundColor = UIColor.systemBackgroundColor;
+
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds, 28, 40)];
+    label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    label.numberOfLines = 0;
+    label.textAlignment = NSTextAlignmentCenter;
+    BOOL translationURL = [url.host.lowercaseString isEqualToString:@"translate"];
+    label.text = translationURL
+        ? @"URL 已到达全屏翻译注册 App，但未被 SpringBoard 插件拦截。\n\n这不是翻译结果。请把此诊断页截图发回：它证明 URL scheme 已注册、OneStepX/系统已把链接送到这里；接下来要查 SpringBoard tweak 是否真实加载，以及 URL Hook 是否安装。\n\n当前不截图、不识别、不发送任何内容。"
+        : @"URL 注册入口可正常打开。\n\n此页面只确认系统能解析 yufullscreentranslate:// scheme；它不代表 SpringBoard 插件已注入。请返回 OneStepX，再执行 yufullscreentranslate://translate：若随后出现本诊断页，说明 SpringBoard Hook 没有拦截。\n\n当前不截图、不识别、不发送任何内容。";
+    [controller.view addSubview:label];
+    self.window.rootViewController = controller;
+    [self.window makeKeyAndVisible];
 }
 @end
 

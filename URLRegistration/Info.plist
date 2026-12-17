@@ -4,14 +4,13 @@
 <key>CFBundleIdentifier</key><string>com.yu.fullscreentranslate.urlregistration</string>
 <key>CFBundleExecutable</key><string>YuFullScreenTranslateRegistration</string>
 <key>CFBundleName</key><string>YuFullScreenTranslateRegistration</string>
-<key>CFBundleDisplayName</key><string>全屏翻译入口</string>
+<key>CFBundleDisplayName</key><string>全屏翻译 URL 诊断</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>MinimumOSVersion</key><string>15.0</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
-<key>SBAppTags</key><array><string>hidden</string></array>
 <key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>CFBundleURLName</key><string>com.yu.fullscreentranslate.url</string>

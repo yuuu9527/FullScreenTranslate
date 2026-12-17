@@ -34,8 +34,10 @@ assert 'applicationOpenURL:' in url_hook and 'openURL:options:completionHandler:
 assert 'openURL:withOptions:error:' in url_hook and 'openURL:configuration:completionHandler:' in url_hook
 assert '_dyld_register_func_for_add_image' in url_hook and 'UIApplicationDidFinishLaunchingNotification' in url_hook
 assert 'notify_register_dispatch' in url_hook and 'com.yu.fullscreentranslate.url.float' in url_hook
-assert 'notify_post(name)' in registration and 'UIApplicationLaunchOptionsURLKey' in registration
+assert 'UIApplicationLaunchOptionsURLKey' in registration
 assert 'openURL:(NSURL *)url' in registration
+assert '未被 SpringBoard 插件拦截' in registration and '不截图、不识别、不发送' in registration
+assert 'notify_post' not in registration
 assert 'com.wkk.onestepx' in (ROOT / 'YuFullScreenTranslate.plist').read_text()
 assert 'isEqualToString:@"full"' in url_hook
 assert 'yu_fullscreentranslate_showFloatingResult' in service and 'if (floatingResult)' in service
@@ -52,7 +54,7 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.2' in control
+assert 'Version: 5.4.3' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
 assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow
