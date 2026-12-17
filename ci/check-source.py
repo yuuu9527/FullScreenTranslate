@@ -68,7 +68,9 @@ assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.7' in control
+assert 'Version: 5.4.8' in control
+assert 'yu_fullscreentranslate_signatureQueryForText' in service
+assert 'signatureQuery' in service and 'request.HTTPBody' in service
 assert 'initWithWindowScene' in service and 'yu_fullscreentranslate_activeScene' in service
 assert 'initWithWindowScene' in overlay
 assert 'initWithWindowScene' in registration

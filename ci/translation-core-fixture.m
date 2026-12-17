@@ -72,6 +72,7 @@ static unsigned checks;
 - (NSString *)yu_fullscreentranslate_sourceMatchKey:(NSString *)source;
 - (void)yu_fullscreentranslate_parseTextResponse:(NSData *)data
                                       completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion;
+- (NSString *)yu_fullscreentranslate_signatureQueryForText:(NSString *)query;
 - (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
                                        from:(NSString *)from
                                          to:(NSString *)to
@@ -160,6 +161,18 @@ static YuFullScreenTranslateFixtureParseCompletion *RunParse(
         capture.error = error;
     }];
     return capture;
+}
+
+static void TestLongQuerySignatureCanonicalization(void) {
+    YuFullScreenTranslateFixtureService *service = [YuFullScreenTranslateFixtureService new];
+    NSString *shortQuery = @"01234567890123456789";
+    NSString *longQuery = @"012345678901234567890";
+    CHECK(shortQuery.length == 20);
+    CHECK(longQuery.length == 21);
+    CHECK([[service yu_fullscreentranslate_signatureQueryForText:shortQuery] isEqualToString:shortQuery]);
+    CHECK([[service yu_fullscreentranslate_signatureQueryForText:longQuery]
+        isEqualToString:@"0123456789211234567890"]);
+    CHECK([[service yu_fullscreentranslate_signatureQueryForText:nil] isEqualToString:@""]);
 }
 
 static void TestTwoGroupsFirstSuccessSecondFailure(void) {
@@ -298,6 +311,7 @@ static void TestParseInvalidJSONAndAPIErrors(void) {
 
 int main(void) {
     @autoreleasepool {
+        TestLongQuerySignatureCanonicalization();
         TestTwoGroupsFirstSuccessSecondFailure();
         TestFirstFailure();
         TestOverlongAfterSuccess();

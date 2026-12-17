@@ -528,6 +528,15 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     completionHandler(sameSecureHost ? request : nil);
 }
 
+- (NSString *)yu_fullscreentranslate_signatureQueryForText:(NSString *)query {
+    if (![query isKindOfClass:[NSString class]] || query.length <= 20) return query ?: @"";
+    NSString *prefix = [query substringToIndex:10];
+    NSString *suffix = [query substringFromIndex:query.length - 10];
+    // Baidu's text API signs long q values as first10 + UTF-16 length + last10;
+    // the original full q is still sent unchanged in the HTTP body.
+    return [NSString stringWithFormat:@"%@%lu%@", prefix, (unsigned long)query.length, suffix];
+}
+
 - (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
                                        from:(NSString *)from
                                          to:(NSString *)to
@@ -545,9 +554,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     }
 
     NSString *salt = [NSString stringWithFormat:@"%u", arc4random_uniform(900000) + 100000];
-    // Official signature input uses the raw UTF-8 q (including real newlines),
-    // not the URL/form-encoded representation.
-    NSString *signInput = [NSString stringWithFormat:@"%@%@%@%@", appId, query, salt, secretKey];
+    // The signature uses Baidu's long-query canonical form when q exceeds 20
+    // UTF-16 code units; the posted q remains the original OCR text.
+    NSString *signatureQuery = [self yu_fullscreentranslate_signatureQueryForText:query];
+    NSString *signInput = [NSString stringWithFormat:@"%@%@%@%@", appId, signatureQuery, salt, secretKey];
     NSString *sign = [self yu_fullscreentranslate_md5HexOfString:signInput];
     NSString *bodyString = [NSString stringWithFormat:@"q=%@&from=%@&to=%@&appid=%@&salt=%@&sign=%@",
         [self yu_fullscreentranslate_formEncode:query],

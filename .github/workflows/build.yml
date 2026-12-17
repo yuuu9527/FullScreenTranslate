@@ -36,8 +36,8 @@ jobs:
       - name: Run native URL hook regression fixture (structural on CI)
         run: python3 ci/test-url-hooks.py
 
-      - name: Run native translation core regression fixture (structural on CI)
-        run: python3 ci/test-translation-core.py
+      - name: Run native translation core regression fixture
+        run: python3 ci/test-translation-core.py --run
 
       - name: Setup Environment
         run: |
