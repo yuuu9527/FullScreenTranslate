@@ -23,6 +23,19 @@ static unsigned checks;
 @implementation YuFullScreenTranslateLine
 @end
 
+// Minimal preference shims required by the extracted production 54001 parser branch.
+static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
+    return [value isKindOfClass:[NSString class]] ? value : @"";
+}
+@interface YuFullScreenTranslateConfig : NSObject
+@property (nonatomic, copy) NSString *yu_fullscreentranslate_appId;
+@property (nonatomic, copy) NSString *yu_fullscreentranslate_secretKey;
++ (instancetype)yu_fullscreentranslate_shared;
+@end
+@implementation YuFullScreenTranslateConfig
++ (instancetype)yu_fullscreentranslate_shared { return [self new]; }
+@end
+
 @interface YuFullScreenTranslateFixtureResponse : NSObject
 @property (nonatomic, copy) NSArray<NSDictionary *> *results;
 @property (nonatomic, copy) NSString *error;
