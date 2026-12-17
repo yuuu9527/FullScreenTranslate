@@ -12,6 +12,7 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 @interface YuFullScreenTranslateService () <NSURLSessionTaskDelegate>
 @property (nonatomic, assign) BOOL processing;
 @property (nonatomic, strong) UIWindow *hudWindow;
+@property (nonatomic, strong) UIWindow *alertWindow;
 @property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
 @end
 
@@ -61,22 +62,56 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
         [self yu_fullscreentranslate_finishWithError:@"无法取得有效的全屏截图；已停止，没有继续创建覆盖层。"];
         return;
     }
-    [self yu_fullscreentranslate_showHUD:@"翻译中..."];
+    [self yu_fullscreentranslate_showHUD:@"正在识别屏幕文字..."];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @try {
-            [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
+            [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image
+                                                                 progress:^(NSString *message) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (weakSelf.processing) {
+                        [weakSelf yu_fullscreentranslate_showHUD:message];
+                    }
+                });
+            }
+                                                              completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     [weakSelf yu_fullscreentranslate_hideHUD];
-                    _processing = NO;
-                    if (errorMessage) {
+                    weakSelf.processing = NO;
+
+                    BOOL hasTranslatedLines = NO;
+                    for (YuFullScreenTranslateLine *line in lines) {
+                        if (line.translationAvailable) {
+                            hasTranslatedLines = YES;
+                            break;
+                        }
+                    }
+                    if (errorMessage && !hasTranslatedLines) {
                         [weakSelf yu_fullscreentranslate_showAlert:errorMessage];
                         return;
                     }
                     if (lines.count == 0) {
-                        [weakSelf yu_fullscreentranslate_showAlert:@"无法解析翻译结果"];
+                        [weakSelf yu_fullscreentranslate_showAlert:errorMessage ?: @"无法解析翻译结果"];
                         return;
                     }
+
+                    BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared]
+                        yu_fullscreentranslate_splitModeEnabled];
+                    _overlay = [YuFullScreenTranslateOverlayWindow
+                        yu_fullscreentranslate_overlayWithScreenshot:image
+                                                                lines:lines
+                                                             splitMode:splitMode];
+                    [_overlay yu_fullscreentranslate_show];
+                    if (floatingResult) {
+                        [_overlay yu_fullscreentranslate_showFloatingResult];
+                    }
+
+                    if (errorMessage) {
+                        [weakSelf yu_fullscreentranslate_showAlert:[NSString stringWithFormat:
+                            @"部分译文已经显示，其余内容未完成：%@", errorMessage]];
+                        return;
+                    }
+
                     BOOL hasPartialTranslations = NO;
                     for (YuFullScreenTranslateLine *line in lines) {
                         if (!line.translationAvailable) {
@@ -84,23 +119,17 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
                             break;
                         }
                     }
-                    BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_splitModeEnabled];
-                    _overlay = [YuFullScreenTranslateOverlayWindow yu_fullscreentranslate_overlayWithScreenshot:image
-                                                                                                          lines:lines
-                                                                                                       splitMode:splitMode];
-                    [_overlay yu_fullscreentranslate_show];
-                    if (floatingResult) {
-                        [_overlay yu_fullscreentranslate_showFloatingResult];
-                    }
                     if (hasPartialTranslations) {
-                        [weakSelf yu_fullscreentranslate_showAlert:@"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
+                        [weakSelf yu_fullscreentranslate_showAlert:
+                            @"部分OCR文字未能与百度返回的原文安全匹配；这些行已保留原文显示，没有按数组顺序猜测对应关系。"];
                     }
                 });
             }];
         } @catch (NSException *exception) {
             NSString *reason = exception.reason ?: @"未知异常";
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf yu_fullscreentranslate_finishWithError:[NSString stringWithFormat:@"Vision 本地识别异常，已中止覆盖层：%@", reason]];
+                [weakSelf yu_fullscreentranslate_finishWithError:[NSString stringWithFormat:
+                    @"Vision 本地识别异常，已中止覆盖层：%@", reason]];
             });
         }
     });
@@ -151,7 +180,8 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 #pragma mark - On-device Vision OCR and Baidu text API
 
 - (void)yu_fullscreentranslate_recognizeAndTranslateImage:(UIImage *)image
-                                                completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
+                                                progress:(void (^)(NSString *))progress
+                                              completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
     CGImageRef cgImage = image.CGImage;
     if (!cgImage) {
         completion(nil, @"截图没有可供本地OCR处理的像素数据");
@@ -226,6 +256,9 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
         return;
     }
 
+    if (progress) {
+        progress([NSString stringWithFormat:@"已识别 %lu 行，正在联网翻译...", (unsigned long)lines.count]);
+    }
     NSArray<NSString *> *pair = [self yu_fullscreentranslate_languagePairForDirection:config.yu_fullscreentranslate_translateDirection];
     [self yu_fullscreentranslate_translateLines:lines index:0 from:pair[0] to:pair[1] completion:completion];
 }
@@ -272,7 +305,7 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
         NSData *candidateData = [candidate dataUsingEncoding:NSUTF8StringEncoding];
         if (candidate.length > 1900 || candidateData.length > 5800) {
             if (group.count == 0) {
-                completion(nil, @"单条OCR文字超过百度通用文本翻译单次请求限制；未发送该条文字，也未上传截图。");
+                completion(lines, @"单条OCR文字超过百度通用文本翻译单次请求限制；未发送该条文字，也未上传截图。");
                 return;
             }
             break;
@@ -285,7 +318,7 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
     __weak typeof(self) weakSelf = self;
     [self yu_fullscreentranslate_sendTextQuery:query from:from to:to completion:^(NSArray<NSDictionary *> *results, NSString *errorMessage) {
         if (errorMessage) {
-            completion(nil, errorMessage);
+            completion(lines, errorMessage);
             return;
         }
         NSMutableDictionary<NSString *, NSMutableArray<YuFullScreenTranslateLine *> *> *pendingBySource = [NSMutableDictionary dictionary];
@@ -477,13 +510,14 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     UIViewController *host = [[UIViewController alloc] init];
     host.view.frame = bounds;
     _hudWindow.rootViewController = host;
+    [_hudWindow makeKeyAndVisible];
 
     UIView *backdrop = [[UIView alloc] initWithFrame:CGRectMake(0, 0, bounds.size.width, bounds.size.height)];
     backdrop.backgroundColor = [UIColor colorWithWhite:0 alpha:0.25];
     backdrop.userInteractionEnabled = YES;
     [host.view addSubview:backdrop];
 
-    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 160, 110)];
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 240, 130)];
     box.center = CGPointMake(bounds.size.width / 2, bounds.size.height / 2);
     box.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.9];
     box.layer.cornerRadius = 16;
@@ -491,14 +525,15 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 
     UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
     spinner.color = [UIColor whiteColor];
-    spinner.center = CGPointMake(80, 40);
+    spinner.center = CGPointMake(120, 38);
     [spinner startAnimating];
     [box addSubview:spinner];
 
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(8, 68, 144, 30)];
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(12, 72, 216, 48)];
     label.text = message;
     label.textColor = [UIColor whiteColor];
-    label.font = [UIFont systemFontOfSize:15];
+    label.font = [UIFont systemFontOfSize:14];
+    label.numberOfLines = 2;
     label.textAlignment = NSTextAlignmentCenter;
     [box addSubview:label];
 }
@@ -510,18 +545,31 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 }
 
 - (void)yu_fullscreentranslate_showAlert:(NSString *)message {
-    UIWindow *window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    window.windowLevel = UIWindowLevelAlert;
-    window.hidden = NO;
+    if (![NSThread isMainThread]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf yu_fullscreentranslate_showAlert:message];
+        });
+        return;
+    }
+
+    self.alertWindow.hidden = YES;
+    self.alertWindow.rootViewController = nil;
+    self.alertWindow = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.alertWindow.windowLevel = UIWindowLevelAlert;
     UIViewController *host = [[UIViewController alloc] init];
-    window.rootViewController = host;
+    host.view.backgroundColor = UIColor.clearColor;
+    self.alertWindow.rootViewController = host;
+    [self.alertWindow makeKeyAndVisible];
 
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"OCR 翻译"
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        window.hidden = YES;
-        window.rootViewController = nil;
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        weakSelf.alertWindow.hidden = YES;
+        weakSelf.alertWindow.rootViewController = nil;
+        weakSelf.alertWindow = nil;
     }]];
     [host presentViewController:alert animated:YES completion:nil];
 }

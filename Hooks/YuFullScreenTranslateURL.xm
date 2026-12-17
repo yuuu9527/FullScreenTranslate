@@ -2,12 +2,15 @@
 #import <objc/runtime.h>
 #import <substrate.h>
 #import <string.h>
+#import <stdlib.h>
 #import <notify.h>
 #import <mach-o/dyld.h>
 #import "YuFullScreenTranslateService.h"
 
 static void (*yu_fullscreentranslate_originalSBOpenVoid)(id, SEL, NSURL *);
 static BOOL (*yu_fullscreentranslate_originalSBOpenBool)(id, SEL, NSURL *);
+static void (*yu_fullscreentranslate_originalSBOpenPublicVoid)(id, SEL, NSURL *, BOOL);
+static BOOL (*yu_fullscreentranslate_originalSBOpenPublicBool)(id, SEL, NSURL *, BOOL);
 static void (*yu_fullscreentranslate_originalUIApplicationCommandVoid)(id, SEL, NSURL *);
 static BOOL (*yu_fullscreentranslate_originalUIApplicationCommandBool)(id, SEL, NSURL *);
 static BOOL (*yu_fullscreentranslate_originalUICanOpen)(id, SEL, NSURL *);
@@ -67,6 +70,76 @@ static BOOL yu_fullscreentranslate_sbOpenBool(id self, SEL selector, NSURL *url)
     if (yu_fullscreentranslate_consumeURL(url)) return YES;
     return yu_fullscreentranslate_originalSBOpenBool
         ? yu_fullscreentranslate_originalSBOpenBool(self, selector, url) : NO;
+}
+
+static void yu_fullscreentranslate_sbOpenPublicVoid(id self, SEL selector, NSURL *url, BOOL publicOnly) {
+    if (yu_fullscreentranslate_consumeURL(url)) return;
+    if (yu_fullscreentranslate_originalSBOpenPublicVoid) {
+        yu_fullscreentranslate_originalSBOpenPublicVoid(self, selector, url, publicOnly);
+    }
+}
+
+static BOOL yu_fullscreentranslate_sbOpenPublicBool(id self, SEL selector, NSURL *url, BOOL publicOnly) {
+    if (yu_fullscreentranslate_consumeURL(url)) return YES;
+    return yu_fullscreentranslate_originalSBOpenPublicBool
+        ? yu_fullscreentranslate_originalSBOpenPublicBool(self, selector, url, publicOnly) : NO;
+}
+
+static const char *yu_fullscreentranslate_skipQualifiers(const char *type) {
+    if (!type) return "";
+    while (*type && strchr("rnNoORV", *type)) ++type;
+    return type;
+}
+
+static BOOL yu_fullscreentranslate_isObjectType(const char *type) {
+    const char *value = yu_fullscreentranslate_skipQualifiers(type);
+    if (value[0] != '@') return NO;
+    if (value[1] == '\0') return YES;
+    if (value[1] != '"') return NO;
+    size_t length = strlen(value);
+    return length >= 4 && value[length - 1] == '"';
+}
+
+static BOOL yu_fullscreentranslate_isBoolType(const char *type) {
+    const char *value = yu_fullscreentranslate_skipQualifiers(type);
+    return (value[0] == 'B' || value[0] == 'c') && value[1] == '\0';
+}
+
+static void yu_fullscreentranslate_installSBPublicURLHook(Class springBoard) {
+    if (!springBoard) return;
+    SEL selector = NSSelectorFromString(@"applicationOpenURL:publicURLsOnly:");
+    Method method = class_getInstanceMethod(springBoard, selector);
+    if (!method || method_getNumberOfArguments(method) != 4) return;
+
+    char *result = method_copyReturnType(method);
+    char *selfArgument = method_copyArgumentType(method, 0);
+    char *selectorArgument = method_copyArgumentType(method, 1);
+    char *urlArgument = method_copyArgumentType(method, 2);
+    char *boolArgument = method_copyArgumentType(method, 3);
+    const char *selectorType = yu_fullscreentranslate_skipQualifiers(selectorArgument);
+    BOOL valid = yu_fullscreentranslate_isObjectType(selfArgument) &&
+        selectorType[0] == ':' && selectorType[1] == '\0' &&
+        yu_fullscreentranslate_isObjectType(urlArgument) &&
+        yu_fullscreentranslate_isBoolType(boolArgument);
+    const char *returnType = yu_fullscreentranslate_skipQualifiers(result);
+
+    if (valid && returnType[0] == 'v' && returnType[1] == '\0') {
+        if (!yu_fullscreentranslate_originalSBOpenPublicVoid) {
+            MSHookMessageEx(springBoard, selector, (IMP)yu_fullscreentranslate_sbOpenPublicVoid,
+                (IMP *)&yu_fullscreentranslate_originalSBOpenPublicVoid);
+        }
+    } else if (valid && yu_fullscreentranslate_isBoolType(result) && returnType[1] == '\0') {
+        if (!yu_fullscreentranslate_originalSBOpenPublicBool) {
+            MSHookMessageEx(springBoard, selector, (IMP)yu_fullscreentranslate_sbOpenPublicBool,
+                (IMP *)&yu_fullscreentranslate_originalSBOpenPublicBool);
+        }
+    }
+
+    free(result);
+    free(selfArgument);
+    free(selectorArgument);
+    free(urlArgument);
+    free(boolArgument);
 }
 
 static void yu_fullscreentranslate_uiApplicationCommandVoid(id self, SEL selector, NSURL *url) {
@@ -160,11 +233,6 @@ static BOOL yu_fullscreentranslate_sensitiveError(id self, SEL selector, NSURL *
         ? yu_fullscreentranslate_originalSensitiveError(self, selector, url, options, error) : NO;
 }
 
-static const char *yu_fullscreentranslate_skipQualifiers(const char *type) {
-    while (*type && strchr("rnNoORV", *type)) ++type;
-    return type;
-}
-
 static void yu_fullscreentranslate_install(Class klass, NSString *name, const char *returns,
                                              NSUInteger argumentCount, IMP replacement, IMP *original) {
     if (!klass || !original || *original) return;
@@ -192,6 +260,7 @@ static void yu_fullscreentranslate_install(Class klass, NSString *name, const ch
 static void yu_fullscreentranslate_installProductionHooks(void) {
     @autoreleasepool {
         Class springBoard = NSClassFromString(@"SpringBoard");
+        yu_fullscreentranslate_installSBPublicURLHook(springBoard);
         yu_fullscreentranslate_install(springBoard, @"applicationOpenURL:", "v", 3,
             (IMP)yu_fullscreentranslate_sbOpenVoid, (IMP *)&yu_fullscreentranslate_originalSBOpenVoid);
         yu_fullscreentranslate_install(springBoard, @"applicationOpenURL:", "Bc", 3,

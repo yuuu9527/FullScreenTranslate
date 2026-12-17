@@ -33,6 +33,9 @@ jobs:
       - name: Verify privacy and project configuration
         run: python3 ci/check-source.py
 
+      - name: Run native URL hook regression fixture
+        run: python3 ci/test-url-hooks.py --run
+
       - name: Setup Environment
         run: |
           echo "$THEOS/bin" >> "$GITHUB_PATH"

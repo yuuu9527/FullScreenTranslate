@@ -23,13 +23,21 @@ assert 'UIImageJPEGRepresentation' not in service
 assert 'SBDefaultScreenshotProvider' not in service
 assert 'dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage")' in service
 assert 'if (![NSThread isMainThread])' in service
-assert service.index('UIImage *image = [self yu_fullscreentranslate_captureScreenshot];') < service.index('[self yu_fullscreentranslate_showHUD:@"翻译中..."];')
+assert service.index('UIImage *image = [self yu_fullscreentranslate_captureScreenshot];') < service.index('[self yu_fullscreentranslate_showHUD:@"正在识别屏幕文字..."]')
+assert 'progress:^(NSString *message)' in service and '已识别 %lu 行，正在联网翻译...' in service
+assert 'completion(lines, errorMessage);' in service and '单条OCR文字超过百度通用文本翻译单次请求限制' in service
+assert '[self.alertWindow makeKeyAndVisible];' in service
+assert 'alertWindow = nil;' in service
+assert 'label.numberOfLines = 2;' in service
 assert 'multipart/form-data' not in service
 assert 'api/trans/sdk/picture' not in service
 assert 'request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding]' in service
 assert 'NSURLSessionTaskDelegate' in service and 'willPerformHTTPRedirection' in service
 assert 'URLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil]' in service
 assert 'yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)' in url_hook
+assert 'applicationOpenURL:publicURLsOnly:' in url_hook
+assert 'yu_fullscreentranslate_installSBPublicURLHook' in url_hook
+assert 'method_copyReturnType' in url_hook and 'method_copyArgumentType' in url_hook
 assert 'applicationOpenURL:' in url_hook and 'openURL:options:completionHandler:' in url_hook
 assert 'openURL:withOptions:error:' in url_hook and 'openURL:configuration:completionHandler:' in url_hook
 assert '_dyld_register_func_for_add_image' in url_hook and 'UIApplicationDidFinishLaunchingNotification' in url_hook
@@ -54,7 +62,7 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.3' in control
+assert 'Version: 5.4.4' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
 assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow

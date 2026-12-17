@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.3-'), field('Version')
+assert field('Version').startswith('5.4.4-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
@@ -122,7 +122,8 @@ with tempfile.TemporaryDirectory() as directory:
     for executable in (dylib, preference_executable, registration_executable):
         verify_sha256_macho(executable)
     blob = dylib.read_bytes()
-    for marker in (b'applicationOpenURL:', b'openURL:options:completionHandler:',
+    for marker in (b'applicationOpenURL:', b'applicationOpenURL:publicURLsOnly:',
+                   b'openURL:options:completionHandler:',
                    b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.float'):
         assert marker in blob, f'missing URL hook marker: {marker!r}'
     registration_blob = registration_executable.read_bytes()
