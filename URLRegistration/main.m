@@ -4,6 +4,18 @@ static BOOL yu_fullscreentranslate_isURL(NSURL *url) {
     return [url.scheme.lowercaseString isEqualToString:@"yufullscreentranslate"] && url.host.length > 0;
 }
 
+static UIWindowScene *yu_fullscreentranslate_registrationScene(void) {
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        if (windowScene.screen != UIScreen.mainScreen) continue;
+        if (windowScene.activationState == UISceneActivationStateForegroundActive) return windowScene;
+        if (!fallback && windowScene.activationState == UISceneActivationStateForegroundInactive) fallback = windowScene;
+    }
+    return fallback;
+}
+
 @interface YuFullScreenTranslateRegistrationDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 - (void)yu_fullscreentranslate_showDiagnosticForURL:(NSURL *)url;
@@ -27,7 +39,9 @@ static BOOL yu_fullscreentranslate_isURL(NSURL *url) {
 }
 
 - (void)yu_fullscreentranslate_showDiagnosticForURL:(NSURL *)url {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIWindowScene *scene = yu_fullscreentranslate_registrationScene();
+    self.window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                        : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.windowLevel = UIWindowLevelAlert;
     UIViewController *controller = [[UIViewController alloc] init];
     controller.view.backgroundColor = UIColor.systemBackgroundColor;

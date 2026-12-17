@@ -63,7 +63,10 @@ assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
 assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.4.4' in control
+assert 'Version: 5.4.5' in control
+assert 'initWithWindowScene' in service and 'yu_fullscreentranslate_activeScene' in service
+assert 'initWithWindowScene' in overlay
+assert 'initWithWindowScene' in registration
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
 assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow

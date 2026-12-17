@@ -31,6 +31,18 @@
 - (void)yu_fullscreentranslate_collapseToFloating;
 @end
 
+static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        if (windowScene.screen != UIScreen.mainScreen) continue;
+        if (windowScene.activationState == UISceneActivationStateForegroundActive) return windowScene;
+        if (!fallback && windowScene.activationState == UISceneActivationStateForegroundInactive) fallback = windowScene;
+    }
+    return fallback;
+}
+
 @implementation YuFullScreenTranslateOverlayWindow
 
 - (instancetype)yu_fullscreentranslate_configureWithScreenshot:(UIImage *)screenshot
@@ -58,7 +70,10 @@
 + (instancetype)yu_fullscreentranslate_overlayWithScreenshot:(UIImage *)screenshot
                                                        lines:(NSArray<YuFullScreenTranslateLine *> *)lines
                                                     splitMode:(BOOL)splitMode {
-    YuFullScreenTranslateOverlayWindow *window = [[YuFullScreenTranslateOverlayWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    UIWindowScene *scene = yu_fullscreentranslate_overlayScene();
+    YuFullScreenTranslateOverlayWindow *window = scene
+        ? [[self alloc] initWithWindowScene:scene]
+        : [[self alloc] initWithFrame:[UIScreen mainScreen].bounds];
     [window yu_fullscreentranslate_configureWithScreenshot:screenshot lines:lines splitMode:splitMode];
     return window;
 }

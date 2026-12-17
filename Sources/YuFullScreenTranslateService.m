@@ -16,6 +16,23 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 @property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
 @end
 
+static UIWindowScene *yu_fullscreentranslate_activeScene(void) {
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        if (windowScene.screen != UIScreen.mainScreen) continue;
+        if (windowScene.activationState == UISceneActivationStateForegroundActive) return windowScene;
+        if (!fallback && windowScene.activationState == UISceneActivationStateForegroundInactive) fallback = windowScene;
+    }
+    return fallback;
+}
+
+static UIWindow *yu_fullscreentranslate_makeWindow(CGRect frame) {
+    UIWindowScene *scene = yu_fullscreentranslate_activeScene();
+    return scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:frame];
+}
+
 @implementation YuFullScreenTranslateService
 
 + (instancetype)yu_fullscreentranslate_shared {
@@ -503,7 +520,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 - (void)yu_fullscreentranslate_showHUD:(NSString *)message {
     [self yu_fullscreentranslate_hideHUD];
     CGRect bounds = [UIScreen mainScreen].bounds;
-    _hudWindow = [[UIWindow alloc] initWithFrame:bounds];
+    _hudWindow = yu_fullscreentranslate_makeWindow(bounds);
     _hudWindow.windowLevel = UIWindowLevelStatusBar + 30;
     _hudWindow.backgroundColor = [UIColor clearColor];
     _hudWindow.hidden = NO;
@@ -555,7 +572,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
 
     self.alertWindow.hidden = YES;
     self.alertWindow.rootViewController = nil;
-    self.alertWindow = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.alertWindow = yu_fullscreentranslate_makeWindow([UIScreen mainScreen].bounds);
     self.alertWindow.windowLevel = UIWindowLevelAlert;
     UIViewController *host = [[UIViewController alloc] init];
     host.view.backgroundColor = UIColor.clearColor;
