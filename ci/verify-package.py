@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.3.0-'), field('Version')
+assert field('Version').startswith('5.4.0-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
@@ -69,27 +69,39 @@ def verify_sha256_macho(path):
         superblob = image[sig_offset:sig_offset + sig_size]
         sb_magic, sb_length, blob_count = struct.unpack_from('>III', superblob, 0)
         assert sb_magic == 0xFADE0CC0 and sb_length <= len(superblob), f'invalid signature superblob: {path}'
-        code_directory = None
+        sha256_code_directories = 0
+        assert 12 + blob_count * 8 <= sb_length, f'invalid signature blob index: {path}'
         for index in range(blob_count):
             blob_type, blob_offset = struct.unpack_from('>II', superblob, 12 + index * 8)
             blob_magic, blob_length = struct.unpack_from('>II', superblob, blob_offset)
-            if blob_type == 0 and blob_magic == 0xFADE0C02:
-                code_directory = superblob[blob_offset:blob_offset + blob_length]
-                break
-        assert code_directory, f'missing primary CodeDirectory: {path}'
-        version = struct.unpack_from('>I', code_directory, 8)[0]
-        hash_offset, code_slots, code_limit = struct.unpack_from('>III', code_directory, 16)[0], struct.unpack_from('>I', code_directory, 28)[0], struct.unpack_from('>I', code_directory, 32)[0]
-        hash_size, hash_type, page_exponent = struct.unpack_from('>BBB', code_directory, 36)[0], code_directory[37], code_directory[39]
-        assert hash_type == 2 and hash_size == 32, (
-            f'iOS-compatible SHA-256 CodeDirectory required: {path}, '
-            f'cpu={cpu:#x}, version={version:#x}, hashType={hash_type}, hashSize={hash_size}')
-        page_size = 1 << page_exponent
-        for slot in range(code_slots):
-            start = slot * page_size
-            end = min(start + page_size, code_limit)
-            expected = hashlib.sha256(image[start:end]).digest()
-            stored = code_directory[hash_offset + slot * hash_size:hash_offset + (slot + 1) * hash_size]
-            assert stored == expected, f'CodeDirectory page hash mismatch: {path}, cpu={cpu:#x}, slot={slot}'
+            if blob_magic != 0xFADE0C02:  # CodeDirectory, primary or alternate
+                continue
+            assert blob_offset + blob_length <= sb_length, f'truncated CodeDirectory: {path}'
+            code_directory = superblob[blob_offset:blob_offset + blob_length]
+            version = struct.unpack_from('>I', code_directory, 8)[0]
+            hash_offset, code_slots, code_limit = (
+                struct.unpack_from('>I', code_directory, 16)[0],
+                struct.unpack_from('>I', code_directory, 28)[0],
+                struct.unpack_from('>I', code_directory, 32)[0],
+            )
+            hash_size, hash_type, page_exponent = code_directory[36], code_directory[37], code_directory[39]
+            if hash_type != 2:
+                continue
+            assert version >= 0x20400, (
+                f'iOS-compatible extended CodeDirectory v0x20400 required: {path}, '
+                f'cpu={cpu:#x}, version={version:#x}')
+            assert hash_size == 32, f'SHA-256 CodeDirectory required: {path}, cpu={cpu:#x}'
+            page_size = 1 << page_exponent
+            assert code_limit <= sig_offset and code_slots == (code_limit + page_size - 1) // page_size
+            assert hash_offset + code_slots * hash_size <= len(code_directory)
+            for slot in range(code_slots):
+                start = slot * page_size
+                end = min(start + page_size, code_limit)
+                expected = hashlib.sha256(image[start:end]).digest()
+                stored = code_directory[hash_offset + slot * hash_size:hash_offset + (slot + 1) * hash_size]
+                assert stored == expected, f'CodeDirectory page hash mismatch: {path}, cpu={cpu:#x}, slot={slot}'
+            sha256_code_directories += 1
+        assert sha256_code_directories, f'missing valid SHA-256 CodeDirectory: {path} cpu={cpu:#x}'
 
 with tempfile.TemporaryDirectory() as directory:
     subprocess.check_call(['dpkg-deb', '-x', str(deb), directory])

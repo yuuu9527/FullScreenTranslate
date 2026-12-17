@@ -17,7 +17,7 @@ env:
 jobs:
   build:
     name: Build (${{ matrix.build_variant }})
-    runs-on: ubuntu-22.04
+    runs-on: macos-15
     outputs:
       package_version: ${{ steps.bump.outputs.package_version }}
     strategy:
@@ -39,29 +39,33 @@ jobs:
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           echo "THEOS_IGNORE_PARALLEL_BUILDING_NOTICE=yes" >> "$HOME/.theosrc"
 
-      - name: Install Dependencies
+      - name: Install Dependencies and Select Signer
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang lld dpkg-dev xz-utils git curl libssl-dev make
-          # The legacy ldid executable emits SHA-1 CodeDirectories, rejected by iOS dyld.
-          # Build and install ldid2 under Theos' expected `ldid` name; it emits SHA-256.
-          git clone --depth 1 https://github.com/xerub/ldid.git /tmp/ldid-src
-          cd /tmp/ldid-src && bash make.sh
-          sudo install -m755 /tmp/ldid-src/ldid2 /usr/local/bin/ldid
-          ldid 2>&1 | head -1 || true
+          brew install dpkg ldid
+          SIGNER="$(command -v ldid)"
+          echo "TARGET_CODESIGN=$SIGNER" >> "$GITHUB_ENV"
+          echo "TARGET_CODESIGN_FLAGS=-S -Hsha256" >> "$GITHUB_ENV"
+          printf 'Using signer: %s\n' "$SIGNER"
 
       - name: Bump Package Version
         id: bump
         run: |
-          BASE_VERSION="$(sed -n 's/^Version: *//p' control | head -n 1)"
-          if [[ ! "$BASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid base version in control: $BASE_VERSION" >&2
-            exit 1
-          fi
-          VERSION="${BASE_VERSION}-${GITHUB_RUN_NUMBER}"
-          sed -i "s/^Version: .*/Version: ${VERSION}/" control
-          echo "package_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+          path = Path('control')
+          text = path.read_text()
+          match = re.search(r'^Version:\s*(\d+\.\d+\.\d+)\s*$', text, re.MULTILINE)
+          if not match:
+              raise SystemExit('control must contain a three-part base version')
+          version = f"{match.group(1)}-{os.environ['GITHUB_RUN_NUMBER']}"
+          text = re.sub(r'^Version:.*$', f'Version: {version}', text, count=1, flags=re.MULTILINE)
+          path.write_text(text)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'package_version={version}\n')
+          PY
 
       - name: Checkout Theos (RootHide)
         uses: actions/checkout@v4
@@ -85,14 +89,13 @@ jobs:
           cp -R "$SDK_STAGE/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/"
           ls -1 "$THEOS/sdks"
 
-      - name: Install Theos Linux Toolchain
+      - name: Verify Apple toolchain and signer
         run: |
           set -euo pipefail
-          ARCH="$(uname -m)"
-          mkdir -p "$THEOS/toolchain"
-          curl -sL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-${ARCH}.tar.xz" -o /tmp/iostc.tar.xz
-          tar -xJf /tmp/iostc.tar.xz -C "$THEOS/toolchain"
-          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -2
+          xcodebuild -version
+          clang --version | head -2
+          printf 'Using signer: %s\n' "$TARGET_CODESIGN"
+          "$TARGET_CODESIGN" 2>&1 | head -1 || true
 
       - name: Build Package
         run: |
@@ -111,7 +114,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create Release
-        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}

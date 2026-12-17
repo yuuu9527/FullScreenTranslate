@@ -30,15 +30,19 @@ assert 'allowBaiduTextTranslation' in config and 'defaultValue:@(NO)' in config
 assert '_showTranslationText = YES;' in overlay
 assert 'view.showsTranslation = _showTranslationText;' in overlay
 assert 'alpha:1.0' in overlay
-assert 'MAX(screenW / imgW, screenH / imgH)' in overlay
+assert '- (void)yu_fullscreentranslate_collapseToFloating' in overlay
+assert '- (void)yu_fullscreentranslate_expandFromFloating' in overlay
+assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
+assert 'setTitle:@"悬浮"' in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
-assert 'Version: 5.3.0' in control
+assert 'Version: 5.4.0' in control
 assert '"minimum_ios": "15.0"' in tweak
 assert 'roothide/theos' in workflow and 'build.sh "${{ matrix.build_variant }}"' in workflow
-assert 'ldid2 /usr/local/bin/ldid' in workflow
-assert 'hash_type == 2 and hash_size == 32' in (ROOT / 'ci/verify-package.py').read_text()
-assert 'BASE_VERSION=' in workflow and '${BASE_VERSION}-${GITHUB_RUN_NUMBER}' in workflow
+assert 'runs-on: macos-15' in workflow and 'brew install dpkg ldid' in workflow
+assert 'TARGET_CODESIGN_FLAGS=-S -Hsha256' in workflow
+assert 'version >= 0x20400' in (ROOT / 'ci/verify-package.py').read_text()
+assert 'GITHUB_RUN_NUMBER' in workflow
 assert 'yufullscreentranslate' in (ROOT / 'URLRegistration/Info.plist').read_text()
 
 settings_path = ROOT / 'YuFullScreenTranslatePrefs/Resources/YuFullScreenTranslateRoot.plist'
@@ -47,4 +51,4 @@ with settings_path.open('rb') as f:
 items = settings['items']
 consent = next(i for i in items if i.get('key') == 'allowBaiduTextTranslation')
 assert consent['default'] is False
-print('PASS: on-device Vision OCR; text-only HTTPS API; default-off consent; opaque original-position overlay; Roothide metadata and URL registration')
+print('PASS: on-device Vision OCR; text-only HTTPS API; default-off consent; opaque original-position overlay with draggable floating result panel; Roothide metadata and URL registration')

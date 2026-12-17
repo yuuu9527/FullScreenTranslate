@@ -1,4 +1,4 @@
-# 全屏翻译 5.3.0
+# 全屏翻译 5.4.0
 
 全屏 OCR 翻译：**Apple Vision 在设备本地识字**，再把每段 OCR 文字按原始屏幕位置覆盖显示成译文。不会上传屏幕截图或图片。
 
@@ -14,7 +14,7 @@
 1. 安装 Roothide 版本并注销/重启 SpringBoard。
 2. 打开“设置 → 全屏翻译”，启用插件，填写百度文本翻译凭证；确认隐私说明后，手动开启“允许发送OCR文字到百度翻译”。默认目标为中文。
 3. OneStepX 可配置打开 `yufullscreentranslate://translate` 触发翻译。备用入口为设置中选择的 SpringBoard 手势：三指双击、右上角起始横滑或悬浮按钮。
-4. OCR 结果按原文字框位置以不透明浅色底覆盖；点文字框可在原文/译文间切换，底部可复制，点“完成”退出。
+4. OCR 结果按原文字框位置以不透明浅色底覆盖；点文字框可在原文/译文间切换，底部可复制。点“悬浮”可把结果收成可拖动的译窗，点“展开”回到截图覆盖页；点“完成”或浮窗“×”退出。
 
 ## 限制
 
@@ -29,9 +29,11 @@
 - 包 ID：`com.yu.fullscreentranslate`（保持旧包身份以便升级）。
 - 最低部署：iOS 15.0；编译 SDK：iPhoneOS 16.5；构建方案：仅 Roothide。
 - 默认可用 `sh build.sh`，等价于 Roothide 构建；其他构建方案会明确拒绝。
-- GitHub Actions 从 `control` 读取基础版本 `5.3.0`，再附加 run number。
+- GitHub Actions 从 `control` 读取基础版本 `5.4.0`，再附加 run number；修复分支手动触发只构建并上传 artifact，不创建 Release。
+- 构建在 macOS/Xcode 环境中使用 Homebrew `ldid`，签名后必须包含 iOS 可加载的扩展 CodeDirectory（v0x20400 或更高）和 SHA-256 页哈希；CI 对主插件、设置面板与 URL 注册入口逐架构检查。
+- 翻译结果页新增可拖动的悬浮译窗：可从全屏译文收起到屏幕浮窗，点“展开”恢复截图与逐行覆盖，也可拖动浮窗或直接关闭。
 - 本机静态检查不代表 Theos CI 编译通过，也不代表真机截图/注入/百度凭证已验收。
-- 2026-12-17：旧版安装包曾由旧版 `ldid` 生成 SHA-1 主签名，部分 iOS 设备会拒绝加载设置面板。修订版 CI 改用 `ldid2` 生成 SHA-256 CodeDirectory，并逐架构验证偏好面板、注册入口、主 tweak 的签名页哈希；安装时请升级到新的 run 版本，不要继续使用 `5.3.0-2`。
+- 2026-12-17：用户反馈旧 5.3.0-4 的设置面板 arm64e 可执行文件被 iOS dyld 报 `code signature invalid`。新构建调整签名工具链并加强 CodeDirectory 验收；在新 CI 包和真机复测前，不把旧包视为已修复。
 
 百度接口参考：
 - [通用文本翻译 API 接入文档](https://api.fanyi.baidu.com/product/113)

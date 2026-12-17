@@ -21,6 +21,13 @@
 @property (nonatomic, strong) NSMutableArray<YuFullScreenTranslateLineView *> *lineViews;
 @property (nonatomic, strong) UIViewController *hostController;
 @property (nonatomic, strong) UIButton *translationToggleButton;
+@property (nonatomic, strong) UIView *contentView;
+@property (nonatomic, strong) UIView *floatingResultCard;
+@property (nonatomic, strong) UILabel *floatingTitleLabel;
+@property (nonatomic, strong) UILabel *floatingDetailLabel;
+@property (nonatomic, strong) UIButton *floatingExpandButton;
+@property (nonatomic, strong) UIButton *floatingCloseButton;
+@property (nonatomic, assign) BOOL isCollapsedToFloating;
 @end
 
 @implementation YuFullScreenTranslateOverlayWindow
@@ -76,13 +83,81 @@
 
 - (void)yu_fullscreentranslate_buildUI {
     UIView *root = _hostController.view;
+    root.backgroundColor = [UIColor clearColor];
+
+    _contentView = [[UIView alloc] initWithFrame:root.bounds];
+    _contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [root addSubview:_contentView];
 
     if (_splitMode) {
-        [self yu_fullscreentranslate_buildSplitUI:root];
+        [self yu_fullscreentranslate_buildSplitUI:_contentView];
     } else {
-        [self yu_fullscreentranslate_buildInPlaceUI:root];
+        [self yu_fullscreentranslate_buildInPlaceUI:_contentView];
     }
-    [self yu_fullscreentranslate_buildToolbar:root];
+    [self yu_fullscreentranslate_buildToolbar:_contentView];
+    [self yu_fullscreentranslate_buildFloatingResultCard:root];
+}
+
+- (void)yu_fullscreentranslate_buildFloatingResultCard:(UIView *)root {
+    CGFloat screenWidth = CGRectGetWidth(UIScreen.mainScreen.bounds);
+    CGFloat width = MIN(MAX(screenWidth - 24.0, 260.0), 360.0);
+    CGFloat height = 94.0;
+    _floatingResultCard = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
+    _floatingResultCard.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.96];
+    _floatingResultCard.layer.cornerRadius = 16.0;
+    _floatingResultCard.layer.borderWidth = 1.0;
+    _floatingResultCard.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    _floatingResultCard.layer.shadowColor = [UIColor blackColor].CGColor;
+    _floatingResultCard.layer.shadowOpacity = 0.28;
+    _floatingResultCard.layer.shadowRadius = 12.0;
+    _floatingResultCard.layer.shadowOffset = CGSizeMake(0, 5);
+    _floatingResultCard.hidden = YES;
+
+    _floatingTitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(14, 12, width - 126, 21)];
+    _floatingTitleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    _floatingTitleLabel.textColor = [UIColor whiteColor];
+    _floatingTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSUInteger translatedCount = 0;
+    for (YuFullScreenTranslateLine *line in _lines) {
+        if (line.translationAvailable && line.dst.length > 0) translatedCount++;
+    }
+    _floatingTitleLabel.text = [NSString stringWithFormat:@"全屏翻译 · %lu 条", (unsigned long)translatedCount];
+    [_floatingResultCard addSubview:_floatingTitleLabel];
+
+    _floatingDetailLabel = [[UILabel alloc] initWithFrame:CGRectMake(14, 37, width - 126, 43)];
+    _floatingDetailLabel.font = [UIFont systemFontOfSize:12];
+    _floatingDetailLabel.textColor = [UIColor colorWithWhite:0.84 alpha:1.0];
+    _floatingDetailLabel.numberOfLines = 2;
+    _floatingDetailLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    YuFullScreenTranslateLine *previewLine = nil;
+    for (YuFullScreenTranslateLine *line in _lines) {
+        if (line.translationAvailable && line.dst.length > 0) { previewLine = line; break; }
+    }
+    _floatingDetailLabel.text = previewLine.dst ?: @"翻译已完成，点“展开”查看屏幕译文";
+    [_floatingResultCard addSubview:_floatingDetailLabel];
+
+    _floatingExpandButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _floatingExpandButton.frame = CGRectMake(width - 100, 27, 58, 40);
+    _floatingExpandButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.13];
+    _floatingExpandButton.layer.cornerRadius = 12.0;
+    _floatingExpandButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [_floatingExpandButton setTitle:@"展开" forState:UIControlStateNormal];
+    [_floatingExpandButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_floatingExpandButton addTarget:self action:@selector(yu_fullscreentranslate_expandFromFloating) forControlEvents:UIControlEventTouchUpInside];
+    [_floatingResultCard addSubview:_floatingExpandButton];
+
+    _floatingCloseButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    _floatingCloseButton.frame = CGRectMake(width - 40, 27, 30, 40);
+    _floatingCloseButton.titleLabel.font = [UIFont systemFontOfSize:22 weight:UIFontWeightRegular];
+    [_floatingCloseButton setTitle:@"×" forState:UIControlStateNormal];
+    [_floatingCloseButton setTitleColor:[UIColor colorWithWhite:0.9 alpha:1.0] forState:UIControlStateNormal];
+    [_floatingCloseButton addTarget:self action:@selector(yu_fullscreentranslate_dismiss) forControlEvents:UIControlEventTouchUpInside];
+    [_floatingResultCard addSubview:_floatingCloseButton];
+
+    UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleFloatingCardDrag:)];
+    drag.cancelsTouchesInView = NO;
+    [_floatingResultCard addGestureRecognizer:drag];
+    [root addSubview:_floatingResultCard];
 }
 
 - (void)yu_fullscreentranslate_buildInPlaceUI:(UIView *)root {
@@ -211,16 +286,24 @@
     bar.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleWidth;
     [root addSubview:bar];
 
+    UIButton *floatingButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    floatingButton.frame = CGRectMake(4, 0, 52, barH);
+    [floatingButton setTitle:@"悬浮" forState:UIControlStateNormal];
+    [floatingButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    floatingButton.titleLabel.font = [UIFont systemFontOfSize:14];
+    [floatingButton addTarget:self action:@selector(yu_fullscreentranslate_collapseToFloating) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:floatingButton];
+
     UIButton *copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    copyButton.frame = CGRectMake(8, 0, 90, barH);
-    [copyButton setTitle:@"全部复制" forState:UIControlStateNormal];
+    copyButton.frame = CGRectMake(56, 0, 58, barH);
+    [copyButton setTitle:@"复制" forState:UIControlStateNormal];
     [copyButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    copyButton.titleLabel.font = [UIFont systemFontOfSize:15];
+    copyButton.titleLabel.font = [UIFont systemFontOfSize:14];
     [copyButton addTarget:self action:@selector(yu_fullscreentranslate_copyAll) forControlEvents:UIControlEventTouchUpInside];
     [bar addSubview:copyButton];
 
     UIButton *toggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    toggleButton.frame = CGRectMake(barW / 2 - 55, 0, 110, barH);
+    toggleButton.frame = CGRectMake(barW / 2 - 45, 0, 90, barH);
     [toggleButton setTitle:@"显示原文" forState:UIControlStateNormal];
     _translationToggleButton = toggleButton;
     [_translationToggleButton setTitle:_showTranslationText ? @"显示原文" : @"显示译文" forState:UIControlStateNormal];
@@ -236,6 +319,47 @@
     closeButton.titleLabel.font = [UIFont systemFontOfSize:15];
     [closeButton addTarget:self action:@selector(yu_fullscreentranslate_dismiss) forControlEvents:UIControlEventTouchUpInside];
     [bar addSubview:closeButton];
+}
+
+- (void)yu_fullscreentranslate_collapseToFloating {
+    if (_isCollapsedToFloating || !_floatingResultCard) return;
+    _isCollapsedToFloating = YES;
+    _contentView.hidden = YES;
+    _floatingResultCard.hidden = NO;
+
+    CGRect screenBounds = UIScreen.mainScreen.bounds;
+    CGFloat width = CGRectGetWidth(_floatingResultCard.bounds);
+    CGFloat height = CGRectGetHeight(_floatingResultCard.bounds);
+    CGFloat x = MAX(8.0, CGRectGetWidth(screenBounds) - width - 12.0);
+    CGFloat y = MIN(MAX(CGRectGetHeight(screenBounds) * 0.42, 48.0), CGRectGetHeight(screenBounds) - height - 30.0);
+    self.frame = CGRectMake(x, y, width, height);
+    _hostController.view.frame = self.bounds;
+    _floatingResultCard.frame = _hostController.view.bounds;
+    [self makeKeyAndVisible];
+}
+
+- (void)yu_fullscreentranslate_expandFromFloating {
+    if (!_isCollapsedToFloating) return;
+    _isCollapsedToFloating = NO;
+    self.frame = UIScreen.mainScreen.bounds;
+    _hostController.view.frame = self.bounds;
+    _contentView.frame = _hostController.view.bounds;
+    _contentView.hidden = NO;
+    _floatingResultCard.hidden = YES;
+    [self makeKeyAndVisible];
+}
+
+- (void)yu_fullscreentranslate_handleFloatingCardDrag:(UIPanGestureRecognizer *)pan {
+    if (!_isCollapsedToFloating || pan.state == UIGestureRecognizerStateCancelled || pan.state == UIGestureRecognizerStateFailed) return;
+    CGPoint delta = [pan translationInView:nil];
+    CGRect frame = self.frame;
+    frame.origin.x += delta.x;
+    frame.origin.y += delta.y;
+    CGRect screen = UIScreen.mainScreen.bounds;
+    frame.origin.x = MIN(MAX(frame.origin.x, 8.0), MAX(CGRectGetWidth(screen) - frame.size.width - 8.0, 8.0));
+    frame.origin.y = MIN(MAX(frame.origin.y, 32.0), MAX(CGRectGetHeight(screen) - frame.size.height - 24.0, 32.0));
+    self.frame = frame;
+    [pan setTranslation:CGPointZero inView:nil];
 }
 
 - (void)yu_fullscreentranslate_toggleText {
