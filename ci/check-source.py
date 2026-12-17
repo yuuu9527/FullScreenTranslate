@@ -27,6 +27,7 @@ assert service.index('UIImage *image = [self yu_fullscreentranslate_captureScree
 assert 'progress:^(NSString *message)' in service and '已识别 %lu 行，正在联网翻译...' in service
 assert 'completion(lines, errorMessage);' in service and '单条OCR文字超过百度通用文本翻译单次请求限制' in service
 assert '[self.alertWindow makeKeyAndVisible];' in service
+assert '[_hudWindow makeKeyAndVisible];' in service
 assert 'alertWindow = nil;' in service
 assert 'label.numberOfLines = 2;' in service
 assert 'multipart/form-data' not in service

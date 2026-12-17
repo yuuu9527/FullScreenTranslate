@@ -36,6 +36,9 @@ jobs:
       - name: Run native URL hook regression fixture
         run: python3 ci/test-url-hooks.py --run
 
+      - name: Run native translation core regression fixture
+        run: python3 ci/test-translation-core.py --run
+
       - name: Setup Environment
         run: |
           echo "$THEOS/bin" >> "$GITHUB_PATH"

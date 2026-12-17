@@ -35,7 +35,7 @@ static unsigned originalSensitiveErrorCalls;
 static NSURL *forwardedURL;
 static NSDictionary *forwardedOptions;
 static id forwardedConfiguration;
-static NSError **forwardedErrorSlot;
+static NSError *__autoreleasing *forwardedErrorSlot;
 static BOOL originalBoolResult;
 static NSError *sentinelError;
 static NSDictionary *sentinelDictionary;
