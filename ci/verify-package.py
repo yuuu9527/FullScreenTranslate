@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.12-'), field('Version')
+assert field('Version').startswith('5.4.13-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)

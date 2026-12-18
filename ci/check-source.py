@@ -64,6 +64,9 @@ assert 'allowBaiduTextTranslation' in config and 'defaultValue:@(NO)' in config
 assert '_showTranslationText = YES;' in overlay
 assert 'view.showsTranslation = _showTranslationText;' in overlay
 assert 'alpha:0.80' in overlay
+assert 'CGFloat barH = 42.0;' in overlay
+assert 'bar.layer.cornerCurve = kCACornerCurveContinuous;' in overlay
+assert 'glass.frame = bar.bounds;' in overlay
 assert 'UIVisualEffectView' in overlay and 'UIBlurEffectStyleSystemMaterialDark' in overlay
 assert 'setTitle:@"复制"' in overlay
 assert 'setTitle:@"显示原文"' in overlay
@@ -73,7 +76,7 @@ assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.12' in control
+assert 'Version: 5.4.13' in control
 assert 'yu_fullscreentranslate_signatureQueryForText' in service
 assert 'yu_fullscreentranslate_shouldRetryCanonicalSignatureForText' in service
 assert 'signatureQuery:rawQuery' in service and 'allowCanonicalRetry:YES' in service

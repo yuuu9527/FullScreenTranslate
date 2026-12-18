@@ -195,11 +195,12 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 }
 
 - (void)yu_fullscreentranslate_buildToolbar:(UIView *)root {
-    // A compact surface, not a full-width panel; layout stays above the home indicator.
-    CGFloat barH = 40.0;
+    // Slightly taller and fully pill-shaped so the ends feel soft rather than cut off.
+    CGFloat barH = 42.0;
     UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 236.0, barH)];
     bar.translatesAutoresizingMaskIntoConstraints = NO;
-    bar.layer.cornerRadius = 20.0;
+    bar.layer.cornerRadius = barH * 0.5;
+    bar.layer.cornerCurve = kCACornerCurveContinuous;
     bar.layer.shadowColor = [UIColor blackColor].CGColor;
     bar.layer.shadowOpacity = 0.25;
     bar.layer.shadowRadius = 10.0;
@@ -220,10 +221,10 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     UIBlurEffect *effect = reduceTransparency ? nil :
         [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark];
     UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
-    glass.frame = CGRectInset(bar.bounds, 0, 2);
+    glass.frame = bar.bounds;
     glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     glass.userInteractionEnabled = NO;
-    glass.layer.cornerRadius = 20.0;
+    glass.layer.cornerRadius = barH * 0.5;
     glass.layer.cornerCurve = kCACornerCurveContinuous;
     glass.layer.borderWidth = 0.65;
     glass.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.26].CGColor;
