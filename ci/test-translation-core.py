@@ -26,6 +26,7 @@ METHOD_SIGNATURES = (
     "- (NSString *)yu_fullscreentranslate_sourceMatchKey:",
     "- (void)yu_fullscreentranslate_parseTextResponse:",
     "- (NSString *)yu_fullscreentranslate_signatureQueryForText:",
+    "- (BOOL)yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:",
 )
 
 
@@ -110,7 +111,7 @@ def extract_method(source: str, signature: str) -> str:
 def production_methods() -> str:
     source = SERVICE_PATH.read_text(encoding="utf-8")
     methods = [extract_method(source, signature) for signature in METHOD_SIGNATURES]
-    translate, match_key, parse, signature_query = methods
+    translate, match_key, parse, signature_query, retry_predicate = methods
 
     # These assertions make the fixture fail closed if the production delta is
     # renamed or silently loses the safety behavior this regression test covers.
@@ -133,6 +134,9 @@ def production_methods() -> str:
     assert "query.length <= 20" in signature_query
     assert "substringToIndex:10" in signature_query
     assert "query.length - 10" in signature_query
+    assert "errorCode != 54001" in retry_predicate
+    assert "query.length <= 20" in retry_predicate
+    assert "yu_fullscreentranslate_signatureQueryForText" in retry_predicate
     assert "NSURLSession" not in combined
     assert "UIImage" not in combined
     assert "VNRecognize" not in combined
@@ -167,6 +171,7 @@ def structural_checks() -> str:
         "TestBlankAndUnmatchedResults",
         "TestParseInvalidJSONAndAPIErrors",
         "TestLongQuerySignatureCanonicalization",
+        "TestCanonicalSignatureFallbackDecision",
         "1900",
         "1901",
         "translation batching/matching",

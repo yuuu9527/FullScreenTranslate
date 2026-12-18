@@ -86,6 +86,7 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
 - (void)yu_fullscreentranslate_parseTextResponse:(NSData *)data
                                       completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion;
 - (NSString *)yu_fullscreentranslate_signatureQueryForText:(NSString *)query;
+- (BOOL)yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:(NSString *)query errorCode:(NSInteger)errorCode;
 - (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
                                        from:(NSString *)from
                                          to:(NSString *)to
@@ -186,6 +187,16 @@ static void TestLongQuerySignatureCanonicalization(void) {
     CHECK([[service yu_fullscreentranslate_signatureQueryForText:longQuery]
         isEqualToString:@"0123456789211234567890"]);
     CHECK([[service yu_fullscreentranslate_signatureQueryForText:nil] isEqualToString:@""]);
+}
+
+static void TestCanonicalSignatureFallbackDecision(void) {
+    YuFullScreenTranslateFixtureService *service = [YuFullScreenTranslateFixtureService new];
+    NSString *shortQuery = @"Hello";
+    NSString *longQuery = @"012345678901234567890";
+    CHECK([service yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:longQuery errorCode:54001]);
+    CHECK(![service yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:longQuery errorCode:52000]);
+    CHECK(![service yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:shortQuery errorCode:54001]);
+    CHECK(![service yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:nil errorCode:54001]);
 }
 
 static void TestTwoGroupsFirstSuccessSecondFailure(void) {
@@ -325,6 +336,7 @@ static void TestParseInvalidJSONAndAPIErrors(void) {
 int main(void) {
     @autoreleasepool {
         TestLongQuerySignatureCanonicalization();
+        TestCanonicalSignatureFallbackDecision();
         TestTwoGroupsFirstSuccessSecondFailure();
         TestFirstFailure();
         TestOverlongAfterSuccess();

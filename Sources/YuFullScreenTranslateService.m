@@ -15,6 +15,12 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 @property (nonatomic, strong) UIWindow *hudWindow;
 @property (nonatomic, strong) UIWindow *alertWindow;
 @property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
+- (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
+                                       from:(NSString *)from
+                                         to:(NSString *)to
+                            signatureQuery:(NSString *)signatureQuery
+                       allowCanonicalRetry:(BOOL)allowCanonicalRetry
+                                 completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion;
 @end
 
 static UIWindowScene *yu_fullscreentranslate_activeScene(void) {
@@ -532,14 +538,36 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     if (![query isKindOfClass:[NSString class]] || query.length <= 20) return query ?: @"";
     NSString *prefix = [query substringToIndex:10];
     NSString *suffix = [query substringFromIndex:query.length - 10];
-    // Baidu's text API signs long q values as first10 + UTF-16 length + last10;
-    // the original full q is still sent unchanged in the HTTP body.
+    // Baidu's documented long-query form is used as an optional 54001 retry.
     return [NSString stringWithFormat:@"%@%lu%@", prefix, (unsigned long)query.length, suffix];
+}
+
+- (BOOL)yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:(NSString *)query errorCode:(NSInteger)errorCode {
+    if (errorCode != 54001 || ![query isKindOfClass:[NSString class]] || query.length <= 20) return NO;
+    return ![[self yu_fullscreentranslate_signatureQueryForText:query] isEqualToString:query];
 }
 
 - (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
                                        from:(NSString *)from
                                          to:(NSString *)to
+                                 completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
+    NSString *rawQuery = [query isKindOfClass:[NSString class]] ? query : @"";
+    // Match the supplied working TrollTranslate implementation first: it signs
+    // the complete newline-joined q. If Baidu rejects a long q with 54001,
+    // retry once using the documented first10+length+last10 form.
+    [self yu_fullscreentranslate_sendTextQuery:rawQuery
+                                          from:from
+                                            to:to
+                                   signatureQuery:rawQuery
+                              allowCanonicalRetry:YES
+                                        completion:completion];
+}
+
+- (void)yu_fullscreentranslate_sendTextQuery:(NSString *)query
+                                       from:(NSString *)from
+                                         to:(NSString *)to
+                            signatureQuery:(NSString *)signatureQuery
+                       allowCanonicalRetry:(BOOL)allowCanonicalRetry
                                  completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
     YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
     NSString *appId = yu_fullscreentranslate_cleanCredential(config.yu_fullscreentranslate_appId);
@@ -554,10 +582,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     }
 
     NSString *salt = [NSString stringWithFormat:@"%u", arc4random_uniform(900000) + 100000];
-    // The signature uses Baidu's long-query canonical form when q exceeds 20
-    // UTF-16 code units; the posted q remains the original OCR text.
-    NSString *signatureQuery = [self yu_fullscreentranslate_signatureQueryForText:query];
-    NSString *signInput = [NSString stringWithFormat:@"%@%@%@%@", appId, signatureQuery, salt, secretKey];
+    NSString *signInput = [NSString stringWithFormat:@"%@%@%@%@", appId, signatureQuery ?: @"", salt, secretKey];
     NSString *sign = [self yu_fullscreentranslate_md5HexOfString:signInput];
     NSString *bodyString = [NSString stringWithFormat:@"q=%@&from=%@&to=%@&appid=%@&salt=%@&sign=%@",
         [self yu_fullscreentranslate_formEncode:query],
@@ -605,6 +630,31 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
             [session finishTasksAndInvalidate];
             return;
         }
+
+        if (allowCanonicalRetry && data.length > 0) {
+            NSError *jsonError = nil;
+            id responseObject = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jsonError];
+            id rawCode = [responseObject isKindOfClass:[NSDictionary class]] ? responseObject[@"error_code"] : nil;
+            NSInteger errorCode = [rawCode respondsToSelector:@selector(integerValue)] ? [rawCode integerValue] : 0;
+            if ([self yu_fullscreentranslate_shouldRetryCanonicalSignatureForText:query errorCode:errorCode]) {
+                NSString *canonicalQuery = [self yu_fullscreentranslate_signatureQueryForText:query];
+                [session finishTasksAndInvalidate];
+                [self yu_fullscreentranslate_sendTextQuery:query
+                                                       from:from
+                                                         to:to
+                                            signatureQuery:canonicalQuery
+                                       allowCanonicalRetry:NO
+                                                 completion:^(NSArray<NSDictionary *> *retryResults, NSString *retryError) {
+                    if (retryError.length > 0) {
+                        completion(nil, [retryError stringByAppendingString:@"（已按长文本签名规范重试一次）"]);
+                    } else {
+                        completion(retryResults, nil);
+                    }
+                }];
+                return;
+            }
+        }
+
         [self yu_fullscreentranslate_parseTextResponse:data completion:^(NSArray<NSDictionary *> *results, NSString *parseError) {
             completion(results, parseError);
             [session finishTasksAndInvalidate];
