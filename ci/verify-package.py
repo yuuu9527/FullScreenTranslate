@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.11-'), field('Version')
+assert field('Version').startswith('5.4.12-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as directory:
     blob = dylib.read_bytes()
     for marker in (b'applicationOpenURL:', b'applicationOpenURL:publicURLsOnly:',
                    b'openURL:options:completionHandler:',
-                   b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.float'):
+                   b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.full'):
         assert marker in blob, f'missing URL hook marker: {marker!r}'
     registration_blob = registration_executable.read_bytes()
     assert b'notify_post' not in registration_blob, 'diagnostic helper must not silently claim dispatch success'

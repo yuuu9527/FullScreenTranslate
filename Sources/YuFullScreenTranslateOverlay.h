@@ -17,6 +17,5 @@
 + (instancetype)yu_fullscreentranslate_overlayWithScreenshot:(UIImage *)screenshot
                                                        lines:(NSArray<YuFullScreenTranslateLine *> *)lines;
 - (void)yu_fullscreentranslate_show;
-- (void)yu_fullscreentranslate_showFloatingResult;
 - (void)yu_fullscreentranslate_dismiss;
 @end

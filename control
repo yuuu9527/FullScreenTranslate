@@ -1,8 +1,8 @@
 Package: com.yu.fullscreentranslate
 Name: 全屏翻译
-Version: 5.4.11
+Version: 5.4.12
 Architecture: iphoneos-arm
-Description: 全屏OCR翻译：URL触发含可见诊断回退，可拖动显示译文；本地识字获许可后仅发送文字。
+Description: 全屏OCR翻译：URL触发，译文原位显示，灰色半透明译文块与三键液态操作台；本地识字获许可后仅发送文字。
 Maintainer: 鱼教兽
 Author: 鱼教兽
 Section: Yu-Tweaks

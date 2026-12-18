@@ -86,7 +86,6 @@ def main() -> int:
     for case in (
         "yufullscreentranslate://translate",
         "yufullscreentranslate://translate?mode=full",
-        "yufullscreentranslate://translate?mode=float",
         "yufullscreentranslate://diagnose",
         "applicationOpenURL:publicURLsOnly:",
         "YuFullScreenTranslateFixtureBadArity",

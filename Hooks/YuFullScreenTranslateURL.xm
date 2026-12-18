@@ -31,30 +31,15 @@ static BOOL yu_fullscreentranslate_isTranslateURL(NSURL *url) {
         [url.host.lowercaseString isEqualToString:@"translate"];
 }
 
-static BOOL yu_fullscreentranslate_showResultAsFloating(NSURL *url) {
-    NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
-    for (NSURLQueryItem *item in components.queryItems) {
-        if ([item.name.lowercaseString isEqualToString:@"mode"] &&
-            [item.value.lowercaseString isEqualToString:@"float"]) {
-            return YES;
-        }
-    }
-    // Full in-place translated screen is the normal, direct result.
-    return NO;
-}
-
-static BOOL yu_fullscreentranslate_sendToSpringBoard(NSURL *url) {
-    NSString *name = yu_fullscreentranslate_showResultAsFloating(url)
-        ? @"com.yu.fullscreentranslate.url.float"
-        : @"com.yu.fullscreentranslate.url.full";
-    return notify_post(name.UTF8String) == NOTIFY_STATUS_OK;
+static BOOL yu_fullscreentranslate_sendToSpringBoard(__unused NSURL *url) {
+    return notify_post("com.yu.fullscreentranslate.url.full") == NOTIFY_STATUS_OK;
 }
 
 static BOOL yu_fullscreentranslate_consumeURL(NSURL *url) {
     if (!yu_fullscreentranslate_isTranslateURL(url)) return NO;
     if (yu_fullscreentranslate_isSpringBoard()) {
         [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
-            yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)];
+            yu_fullscreentranslate_handleTrigger];
         return YES;
     }
     return yu_fullscreentranslate_sendToSpringBoard(url);
@@ -311,17 +296,11 @@ static void yu_fullscreentranslate_imageAdded(__unused const struct mach_header 
 
 static void yu_fullscreentranslate_installNotificationObservers(void) {
     if (!yu_fullscreentranslate_isSpringBoard()) return;
-    static int floatingToken = -1;
     static int fullToken = -1;
-    notify_register_dispatch("com.yu.fullscreentranslate.url.float", &floatingToken,
-        dispatch_get_main_queue(), ^(__unused int token) {
-            [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
-                yu_fullscreentranslate_handleTriggerWithFloatingResult:YES];
-        });
     notify_register_dispatch("com.yu.fullscreentranslate.url.full", &fullToken,
         dispatch_get_main_queue(), ^(__unused int token) {
             [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
-                yu_fullscreentranslate_handleTriggerWithFloatingResult:NO];
+                yu_fullscreentranslate_handleTrigger];
         });
 }
 

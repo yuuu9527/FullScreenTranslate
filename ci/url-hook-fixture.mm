@@ -19,7 +19,6 @@ static unsigned notifyCount;
 static int notifyStatus;
 static NSMutableArray<NSString *> *notifyNames;
 static unsigned serviceTriggerCount;
-static BOOL serviceLastFloating;
 static unsigned originalSpringBoardCalls;
 static unsigned originalPublicVoidCalls;
 static unsigned originalPublicBoolCalls;
@@ -56,7 +55,7 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
 
 @interface YuFullScreenTranslateService : NSObject
 + (instancetype)yu_fullscreentranslate_shared;
-- (void)yu_fullscreentranslate_handleTriggerWithFloatingResult:(BOOL)floating;
+- (void)yu_fullscreentranslate_handleTrigger;
 @end
 
 @implementation YuFullScreenTranslateService
@@ -66,9 +65,8 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
     dispatch_once(&onceToken, ^{ service = [YuFullScreenTranslateService new]; });
     return service;
 }
-- (void)yu_fullscreentranslate_handleTriggerWithFloatingResult:(BOOL)floating {
+- (void)yu_fullscreentranslate_handleTrigger {
     serviceTriggerCount++;
-    serviceLastFloating = floating;
 }
 @end
 
@@ -227,7 +225,7 @@ int main(void) {
         notifyNames = [NSMutableArray array];
         sentinelError = [NSError errorWithDomain:@"fixture.original" code:23 userInfo:nil];
         sentinelDictionary = @{ @"fixture": @1 };
-        NSURL *floatingURL = [NSURL URLWithString:@"yufullscreentranslate://translate?mode=float"];
+        NSURL *translateURL = [NSURL URLWithString:@"yufullscreentranslate://translate"];
         NSURL *defaultURL = [NSURL URLWithString:@"yufullscreentranslate://translate"];
         NSURL *fullURL = [NSURL URLWithString:@"yufullscreentranslate://translate?mode=full"];
         NSURL *diagnoseURL = [NSURL URLWithString:@"yufullscreentranslate://diagnose"];
@@ -261,12 +259,12 @@ int main(void) {
         YuFullScreenTranslateFixtureSpringBoard *springBoard = [YuFullScreenTranslateFixtureSpringBoard new];
         fixtureSpringBoardContext = YES;
         unsigned serviceBefore = serviceTriggerCount;
-        [springBoard applicationOpenURL:floatingURL];
-        CHECK(serviceTriggerCount == serviceBefore + 1 && serviceLastFloating == YES);
+        [springBoard applicationOpenURL:translateURL];
+        CHECK(serviceTriggerCount == serviceBefore + 1);
         [springBoard applicationOpenURL:defaultURL];
-        CHECK(serviceTriggerCount == serviceBefore + 2 && serviceLastFloating == NO);
+        CHECK(serviceTriggerCount == serviceBefore + 2);
         [springBoard applicationOpenURL:fullURL];
-        CHECK(serviceTriggerCount == serviceBefore + 3 && serviceLastFloating == NO);
+        CHECK(serviceTriggerCount == serviceBefore + 3);
         CHECK(originalSpringBoardCalls == 0);
         [springBoard applicationOpenURL:diagnoseURL];
         CHECK(originalSpringBoardCalls == 1 && forwardedURL == diagnoseURL);
@@ -275,9 +273,9 @@ int main(void) {
 
         /* The new void selector preserves publicURLsOnly and diagnose forwarding. */
         fixtureSpringBoardContext = NO;
-        invokePublicVoid(productionSpringBoard, springBoard, floatingURL, YES);
+        invokePublicVoid(productionSpringBoard, springBoard, translateURL, YES);
         CHECK(originalPublicVoidCalls == 0);
-        CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.float"]);
+        CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         invokePublicVoid(productionSpringBoard, springBoard, defaultURL, YES);
         CHECK(originalPublicVoidCalls == 0);
         CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
@@ -289,17 +287,17 @@ int main(void) {
         invokePublicVoid(productionSpringBoard, springBoard, webURL, YES);
         CHECK(originalPublicVoidCalls == 2 && publicForwardedURL == webURL && publicForwardedFlag);
         notifyStatus = 99; // failed handoff falls through to the untouched original
-        invokePublicVoid(productionSpringBoard, springBoard, floatingURL, NO);
-        CHECK(originalPublicVoidCalls == 3 && publicForwardedURL == floatingURL && !publicForwardedFlag);
+        invokePublicVoid(productionSpringBoard, springBoard, translateURL, NO);
+        CHECK(originalPublicVoidCalls == 3 && publicForwardedURL == translateURL && !publicForwardedFlag);
         notifyStatus = NOTIFY_STATUS_OK;
 
         /* UIApplication matching, canOpen, ordinary forwarding, and options/completion identity. */
         YuFullScreenTranslateFixtureApplication *application = [YuFullScreenTranslateFixtureApplication new];
         unsigned notifyBefore = notifyCount;
-        CHECK([application canOpenURL:floatingURL]);
+        CHECK([application canOpenURL:translateURL]);
         CHECK(originalCanOpenCalls == 0 && notifyCount == notifyBefore);
-        CHECK([application openURL:floatingURL]);
-        CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.float"]);
+        CHECK([application openURL:translateURL]);
+        CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         CHECK([application openURL:defaultURL]);
         CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         CHECK([application openURL:fullURL]);
@@ -318,12 +316,12 @@ int main(void) {
         CHECK(uiCompletionIdentity && uiCompletionCalled && !uiCompletionValue);
         uiCompletionCalled = NO;
         unsigned uiAsyncBefore = originalUIAsyncCalls;
-        [application openURL:floatingURL options:options completionHandler:uiCompletion];
+        [application openURL:translateURL options:options completionHandler:uiCompletion];
         drainMainQueueUntil(^BOOL{ return uiCompletionCalled; });
         CHECK(originalUIAsyncCalls == uiAsyncBefore && uiCompletionValue);
         notifyStatus = 99;
         uiCompletionCalled = NO;
-        [application openURL:floatingURL options:options completionHandler:uiCompletion];
+        [application openURL:translateURL options:options completionHandler:uiCompletion];
         drainMainQueueUntil(^BOOL{ return uiCompletionCalled; });
         CHECK(!uiCompletionValue && originalUIAsyncCalls == uiAsyncBefore);
         notifyStatus = NOTIFY_STATUS_OK;
@@ -340,11 +338,11 @@ int main(void) {
         CHECK(originalWorkspaceErrorCalls == 1 && forwardedURL == webURL && forwardedOptions == options);
         CHECK(forwardedErrorSlot == (void *)&error && error == sentinelError);
         error = sentinelError;
-        CHECK([workspace openURL:floatingURL withOptions:options error:&error]);
+        CHECK([workspace openURL:translateURL withOptions:options error:&error]);
         CHECK(originalWorkspaceErrorCalls == 1 && error == nil);
         notifyStatus = 99;
         error = nil;
-        CHECK(![workspace openURL:floatingURL withOptions:options error:&error]);
+        CHECK(![workspace openURL:translateURL withOptions:options error:&error]);
         CHECK(originalWorkspaceErrorCalls == 1 && error != nil);
         CHECK([error.domain isEqualToString:@"com.yu.fullscreentranslate.url"]);
         notifyStatus = NOTIFY_STATUS_OK;
@@ -373,13 +371,13 @@ int main(void) {
         CHECK(workspaceCompletionIdentity && completionInfo == sentinelDictionary && completionError == sentinelError);
         unsigned workspaceAsyncBefore = originalWorkspaceAsyncCalls;
         workspaceCompletionCalled = NO;
-        [workspace openURL:floatingURL configuration:configuration completionHandler:workspaceCompletion];
+        [workspace openURL:translateURL configuration:configuration completionHandler:workspaceCompletion];
         drainMainQueueUntil(^BOOL{ return workspaceCompletionCalled; });
         CHECK(originalWorkspaceAsyncCalls == workspaceAsyncBefore);
         CHECK(completionInfo != nil && completionInfo.count == 0 && completionError == nil);
         notifyStatus = 99;
         workspaceCompletionCalled = NO;
-        [workspace openURL:floatingURL configuration:configuration completionHandler:workspaceCompletion];
+        [workspace openURL:translateURL configuration:configuration completionHandler:workspaceCompletion];
         drainMainQueueUntil(^BOOL{ return workspaceCompletionCalled; });
         CHECK(originalWorkspaceAsyncCalls == workspaceAsyncBefore && completionInfo == nil && completionError != nil);
         notifyStatus = NOTIFY_STATUS_OK;
@@ -394,14 +392,14 @@ int main(void) {
         CHECK(hookInstallCount == beforePublicBool + 1);
         id boolCObject = [boolCClass new];
         publicBoolOriginalResult = NO;
-        CHECK(invokePublicBool(boolCClass, boolCObject, floatingURL, YES));
-        CHECK(originalPublicBoolCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.float"]);
+        CHECK(invokePublicBool(boolCClass, boolCObject, translateURL, YES));
+        CHECK(originalPublicBoolCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         CHECK(!invokePublicBool(boolCClass, boolCObject, diagnoseURL, NO));
         CHECK(originalPublicBoolCalls == 1 && publicForwardedURL == diagnoseURL && !publicForwardedFlag);
         notifyStatus = 99;
         publicBoolOriginalResult = YES;
-        CHECK(invokePublicBool(boolCClass, boolCObject, floatingURL, YES));
-        CHECK(originalPublicBoolCalls == 2 && publicForwardedURL == floatingURL && publicForwardedFlag);
+        CHECK(invokePublicBool(boolCClass, boolCObject, translateURL, YES));
+        CHECK(originalPublicBoolCalls == 2 && publicForwardedURL == translateURL && publicForwardedFlag);
         notifyStatus = NOTIFY_STATUS_OK;
         yu_fullscreentranslate_originalSBOpenPublicBool = NULL;
         Class boolBClass = addPublicFixture(@"YuFullScreenTranslateFixturePublicBoolB",

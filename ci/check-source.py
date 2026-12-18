@@ -38,14 +38,15 @@ assert 'api/trans/sdk/picture' not in service
 assert 'request.HTTPBody = [bodyString dataUsingEncoding:NSUTF8StringEncoding]' in service
 assert 'NSURLSessionTaskDelegate' in service and 'willPerformHTTPRedirection' in service
 assert 'URLSession *session = [NSURLSession sessionWithConfiguration:sessionConfig delegate:self delegateQueue:nil]' in service
-assert 'yu_fullscreentranslate_handleTriggerWithFloatingResult:yu_fullscreentranslate_showResultAsFloating(url)' in url_hook
+assert 'yu_fullscreentranslate_handleTrigger];' in url_hook
+assert 'yu_fullscreentranslate_handleTrigger;' in (ROOT / 'Sources/YuFullScreenTranslateService.h').read_text()
 assert 'applicationOpenURL:publicURLsOnly:' in url_hook
 assert 'yu_fullscreentranslate_installSBPublicURLHook' in url_hook
 assert 'method_copyReturnType' in url_hook and 'method_copyArgumentType' in url_hook
 assert 'applicationOpenURL:' in url_hook and 'openURL:options:completionHandler:' in url_hook
 assert 'openURL:withOptions:error:' in url_hook and 'openURL:configuration:completionHandler:' in url_hook
 assert '_dyld_register_func_for_add_image' in url_hook and 'UIApplicationDidFinishLaunchingNotification' in url_hook
-assert 'notify_register_dispatch' in url_hook and 'com.yu.fullscreentranslate.url.float' in url_hook
+assert 'notify_register_dispatch' in url_hook and 'com.yu.fullscreentranslate.url.full' in url_hook
 assert 'UIApplicationLaunchOptionsURLKey' in registration
 assert 'openURL:(NSURL *)url' in registration
 assert '未被 SpringBoard 插件拦截' in registration and '不截图、不识别、不发送' in registration
@@ -54,24 +55,25 @@ assert registration_info.get('SBAppTags') == ['hidden']
 assert 'yufullscreentranslate' in str(registration_info.get('CFBundleURLTypes', []))
 assert 'notify_post' not in registration
 assert 'com.wkk.onestepx' in (ROOT / 'YuFullScreenTranslate.plist').read_text()
-assert 'isEqualToString:@"float"' in url_hook
-assert 'yu_fullscreentranslate_showFloatingResult' in service and 'if (floatingResult)' in service
+for removed in ('WithFloatingResult', 'showFloatingResult', 'showResultAsFloating', 'url.float'):
+    assert removed not in service + overlay + url_hook, f'removed floating feature returned: {removed}'
 assert '%hook' not in main_hook
 assert 'triggerMode' not in service + config + main_hook
 assert 'UITapGestureRecognizer' not in service and 'installTriggersOnWindow' not in service + main_hook
 assert 'allowBaiduTextTranslation' in config and 'defaultValue:@(NO)' in config
 assert '_showTranslationText = YES;' in overlay
 assert 'view.showsTranslation = _showTranslationText;' in overlay
-assert 'alpha:1.0' in overlay
-assert '- (void)yu_fullscreentranslate_collapseToFloating' in overlay
-assert '- (void)yu_fullscreentranslate_expandFromFloating' in overlay
-assert 'yu_fullscreentranslate_handleFloatingCardDrag' in overlay
-assert 'setTitle:@"悬浮"' in overlay
+assert 'alpha:0.80' in overlay
+assert 'UIVisualEffectView' in overlay and 'UIBlurEffectStyleSystemMaterialDark' in overlay
+assert 'setTitle:@"复制"' in overlay
+assert 'setTitle:@"显示原文"' in overlay
+assert 'setTitle:@"完成"' in overlay
+assert 'setTitle:@"悬浮"' not in overlay
 assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.11' in control
+assert 'Version: 5.4.12' in control
 assert 'yu_fullscreentranslate_signatureQueryForText' in service
 assert 'yu_fullscreentranslate_shouldRetryCanonicalSignatureForText' in service
 assert 'signatureQuery:rawQuery' in service and 'allowCanonicalRetry:YES' in service

@@ -65,12 +65,12 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
     return instance;
 }
 
-- (void)yu_fullscreentranslate_handleTriggerWithFloatingResult:(BOOL)floatingResult {
+- (void)yu_fullscreentranslate_handleTrigger {
     // URL handlers are not guaranteed to arrive on the main queue; keep every
     // UIKit operation and the display capture on SpringBoard's main thread.
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self yu_fullscreentranslate_handleTriggerWithFloatingResult:floatingResult];
+            [self yu_fullscreentranslate_handleTrigger];
         });
         return;
     }
@@ -137,9 +137,6 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
                         yu_fullscreentranslate_overlayWithScreenshot:image
                                                                 lines:lines];
                     [_overlay yu_fullscreentranslate_show];
-                    if (floatingResult) {
-                        [_overlay yu_fullscreentranslate_showFloatingResult];
-                    }
 
                     if (errorMessage) {
                         [weakSelf yu_fullscreentranslate_showAlert:[NSString stringWithFormat:

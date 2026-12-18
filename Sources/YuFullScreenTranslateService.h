@@ -4,5 +4,5 @@
 
 @interface YuFullScreenTranslateService : NSObject
 + (instancetype)yu_fullscreentranslate_shared;
-- (void)yu_fullscreentranslate_handleTriggerWithFloatingResult:(BOOL)floatingResult;
+- (void)yu_fullscreentranslate_handleTrigger;
 @end
