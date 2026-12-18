@@ -49,9 +49,12 @@ assert 'notify_register_dispatch' in url_hook and 'com.yu.fullscreentranslate.ur
 assert 'UIApplicationLaunchOptionsURLKey' in registration
 assert 'openURL:(NSURL *)url' in registration
 assert '未被 SpringBoard 插件拦截' in registration and '不截图、不识别、不发送' in registration
+registration_info = plistlib.loads((ROOT / 'URLRegistration/Info.plist').read_bytes())
+assert registration_info.get('SBAppTags') == ['hidden']
+assert 'yufullscreentranslate' in str(registration_info.get('CFBundleURLTypes', []))
 assert 'notify_post' not in registration
 assert 'com.wkk.onestepx' in (ROOT / 'YuFullScreenTranslate.plist').read_text()
-assert 'isEqualToString:@"full"' in url_hook
+assert 'isEqualToString:@"float"' in url_hook
 assert 'yu_fullscreentranslate_showFloatingResult' in service and 'if (floatingResult)' in service
 assert '%hook' not in main_hook
 assert 'triggerMode' not in service + config + main_hook
@@ -68,7 +71,7 @@ assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.9' in control
+assert 'Version: 5.4.10' in control
 assert 'yu_fullscreentranslate_signatureQueryForText' in service
 assert 'yu_fullscreentranslate_shouldRetryCanonicalSignatureForText' in service
 assert 'signatureQuery:rawQuery' in service and 'allowCanonicalRetry:YES' in service
@@ -93,4 +96,4 @@ consent = next(i for i in items if i.get('key') == 'allowBaiduTextTranslation')
 assert consent['default'] is False
 assert not any(item.get('key') == 'triggerMode' for item in items)
 assert any('yufullscreentranslate://translate' in item.get('footerText', '') for item in items)
-print('PASS: Vision OCR; text-only HTTPS consent; URL-only trigger with direct floating result; obsolete gestures removed; Roothide metadata')
+print('PASS: Vision OCR; text-only HTTPS consent; translation auto-expands in-place; hidden URL registration helper; Roothide metadata')

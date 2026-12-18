@@ -35,11 +35,12 @@ static BOOL yu_fullscreentranslate_showResultAsFloating(NSURL *url) {
     NSURLComponents *components = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     for (NSURLQueryItem *item in components.queryItems) {
         if ([item.name.lowercaseString isEqualToString:@"mode"] &&
-            [item.value.lowercaseString isEqualToString:@"full"]) {
-            return NO;
+            [item.value.lowercaseString isEqualToString:@"float"]) {
+            return YES;
         }
     }
-    return YES;
+    // Full in-place translated screen is the normal, direct result.
+    return NO;
 }
 
 static BOOL yu_fullscreentranslate_sendToSpringBoard(NSURL *url) {

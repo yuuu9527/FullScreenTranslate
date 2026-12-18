@@ -15,7 +15,7 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.9-'), field('Version')
+assert field('Version').startswith('5.4.10-'), field('Version')
 assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
@@ -110,6 +110,7 @@ with tempfile.TemporaryDirectory() as directory:
     schemes = [scheme for item in data.get('CFBundleURLTypes', []) for scheme in item.get('CFBundleURLSchemes', [])]
     assert 'yufullscreentranslate' in schemes
     assert data.get('CFBundleDisplayName') == '全屏翻译 URL 诊断'
+    assert data.get('SBAppTags') == ['hidden'], 'URL registration helper must not show a home-screen icon'
     assert float(data.get('MinimumOSVersion', '0')) >= 15.0
     hook_filter = Path(directory) / 'Library/MobileSubstrate/DynamicLibraries/YuFullScreenTranslate.plist'
     filter_data = plistlib.loads(hook_filter.read_bytes())

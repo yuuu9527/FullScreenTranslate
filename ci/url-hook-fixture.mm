@@ -227,7 +227,8 @@ int main(void) {
         notifyNames = [NSMutableArray array];
         sentinelError = [NSError errorWithDomain:@"fixture.original" code:23 userInfo:nil];
         sentinelDictionary = @{ @"fixture": @1 };
-        NSURL *floatingURL = [NSURL URLWithString:@"yufullscreentranslate://translate"];
+        NSURL *floatingURL = [NSURL URLWithString:@"yufullscreentranslate://translate?mode=float"];
+        NSURL *defaultURL = [NSURL URLWithString:@"yufullscreentranslate://translate"];
         NSURL *fullURL = [NSURL URLWithString:@"yufullscreentranslate://translate?mode=full"];
         NSURL *diagnoseURL = [NSURL URLWithString:@"yufullscreentranslate://diagnose"];
         NSURL *webURL = [NSURL URLWithString:@"https://example.invalid/path"];
@@ -262,8 +263,10 @@ int main(void) {
         unsigned serviceBefore = serviceTriggerCount;
         [springBoard applicationOpenURL:floatingURL];
         CHECK(serviceTriggerCount == serviceBefore + 1 && serviceLastFloating == YES);
-        [springBoard applicationOpenURL:fullURL];
+        [springBoard applicationOpenURL:defaultURL];
         CHECK(serviceTriggerCount == serviceBefore + 2 && serviceLastFloating == NO);
+        [springBoard applicationOpenURL:fullURL];
+        CHECK(serviceTriggerCount == serviceBefore + 3 && serviceLastFloating == NO);
         CHECK(originalSpringBoardCalls == 0);
         [springBoard applicationOpenURL:diagnoseURL];
         CHECK(originalSpringBoardCalls == 1 && forwardedURL == diagnoseURL);
@@ -275,6 +278,9 @@ int main(void) {
         invokePublicVoid(productionSpringBoard, springBoard, floatingURL, YES);
         CHECK(originalPublicVoidCalls == 0);
         CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.float"]);
+        invokePublicVoid(productionSpringBoard, springBoard, defaultURL, YES);
+        CHECK(originalPublicVoidCalls == 0);
+        CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         invokePublicVoid(productionSpringBoard, springBoard, fullURL, NO);
         CHECK(originalPublicVoidCalls == 0);
         CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
@@ -294,6 +300,8 @@ int main(void) {
         CHECK(originalCanOpenCalls == 0 && notifyCount == notifyBefore);
         CHECK([application openURL:floatingURL]);
         CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.float"]);
+        CHECK([application openURL:defaultURL]);
+        CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         CHECK([application openURL:fullURL]);
         CHECK(originalOpenCalls == 0 && [lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.full"]);
         originalBoolResult = YES;
