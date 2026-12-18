@@ -11,12 +11,11 @@
 @property (nonatomic, strong) NSArray<NSValue *> *points; // CGPoints in original image pixels
 @end
 
-// Full-screen overlay: dimmed screenshot plus translated lines placed at their
-// original bounding boxes. Tap a line to toggle source/translation.
+// Full-screen overlay: original screenshot plus translated text boxes at their
+// original bounds. Tap a line to switch between source and translation.
 @interface YuFullScreenTranslateOverlayWindow : UIWindow
 + (instancetype)yu_fullscreentranslate_overlayWithScreenshot:(UIImage *)screenshot
-                                                       lines:(NSArray<YuFullScreenTranslateLine *> *)lines
-                                                    splitMode:(BOOL)splitMode;
+                                                       lines:(NSArray<YuFullScreenTranslateLine *> *)lines;
 - (void)yu_fullscreentranslate_show;
 - (void)yu_fullscreentranslate_showFloatingResult;
 - (void)yu_fullscreentranslate_dismiss;

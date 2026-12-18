@@ -78,14 +78,6 @@
             </array>
         </dict>
         <dict>
-            <key>cell</key><string>PSSwitchCell</string>
-            <key>label</key><string>分屏翻译</string>
-            <key>key</key><string>translationSplitModeEnabled</string>
-            <key>defaults</key><string>com.yu.fullscreentranslate</string>
-            <key>default</key><false/>
-        </dict>
-
-        <dict>
             <key>cell</key><string>PSGroupCell</string>
             <key>footerText</key><string>by 鱼教兽</string>
         </dict>

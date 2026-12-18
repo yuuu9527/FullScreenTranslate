@@ -77,11 +77,6 @@ static void yu_fullscreentranslate_preferencesDidChange(CFNotificationCenterRef 
     return dir < 0 || dir > 4 ? 0 : dir;
 }
 
-- (BOOL)yu_fullscreentranslate_splitModeEnabled {
-    id value = [self yu_fullscreentranslate_valueForKey:@"translationSplitModeEnabled" defaultValue:@(NO)];
-    return [value isKindOfClass:[NSNumber class]] ? [value boolValue] : NO;
-}
-
 - (void)dealloc {
     CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                             (__bridge const void *)self);

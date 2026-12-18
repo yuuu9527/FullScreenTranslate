@@ -133,12 +133,9 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
                         return;
                     }
 
-                    BOOL splitMode = [[YuFullScreenTranslateConfig yu_fullscreentranslate_shared]
-                        yu_fullscreentranslate_splitModeEnabled];
                     _overlay = [YuFullScreenTranslateOverlayWindow
                         yu_fullscreentranslate_overlayWithScreenshot:image
-                                                                lines:lines
-                                                             splitMode:splitMode];
+                                                                lines:lines];
                     [_overlay yu_fullscreentranslate_show];
                     if (floatingResult) {
                         [_overlay yu_fullscreentranslate_showFloatingResult];

@@ -14,10 +14,8 @@
 @interface YuFullScreenTranslateOverlayWindow ()
 @property (nonatomic, strong) UIImage *screenshot;
 @property (nonatomic, strong) NSArray<YuFullScreenTranslateLine *> *lines;
-@property (nonatomic, assign) BOOL splitMode;
 @property (nonatomic, assign) BOOL showTranslationText;
 @property (nonatomic, strong) UIImageView *screenshotView;
-@property (nonatomic, strong) UIScrollView *splitList;
 @property (nonatomic, strong) NSMutableArray<YuFullScreenTranslateLineView *> *lineViews;
 @property (nonatomic, strong) UIViewController *hostController;
 @property (nonatomic, strong) UIButton *translationToggleButton;
@@ -46,15 +44,13 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 @implementation YuFullScreenTranslateOverlayWindow
 
 - (instancetype)yu_fullscreentranslate_configureWithScreenshot:(UIImage *)screenshot
-                                                           lines:(NSArray<YuFullScreenTranslateLine *> *)lines
-                                                        splitMode:(BOOL)splitMode {
+                                                           lines:(NSArray<YuFullScreenTranslateLine *> *)lines {
     self.frame = [UIScreen mainScreen].bounds;
     self.windowLevel = UIWindowLevelStatusBar + 10;
     self.hidden = NO;
     self.backgroundColor = [UIColor clearColor];
     _screenshot = screenshot;
     _lines = lines ?: @[];
-    _splitMode = splitMode;
     _showTranslationText = YES;
     _lineViews = [NSMutableArray array];
 
@@ -68,13 +64,12 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 }
 
 + (instancetype)yu_fullscreentranslate_overlayWithScreenshot:(UIImage *)screenshot
-                                                       lines:(NSArray<YuFullScreenTranslateLine *> *)lines
-                                                    splitMode:(BOOL)splitMode {
+                                                       lines:(NSArray<YuFullScreenTranslateLine *> *)lines {
     UIWindowScene *scene = yu_fullscreentranslate_overlayScene();
     YuFullScreenTranslateOverlayWindow *window = scene
         ? [[self alloc] initWithWindowScene:scene]
         : [[self alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    [window yu_fullscreentranslate_configureWithScreenshot:screenshot lines:lines splitMode:splitMode];
+    [window yu_fullscreentranslate_configureWithScreenshot:screenshot lines:lines];
     return window;
 }
 
@@ -109,11 +104,7 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     _contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [root addSubview:_contentView];
 
-    if (_splitMode) {
-        [self yu_fullscreentranslate_buildSplitUI:_contentView];
-    } else {
-        [self yu_fullscreentranslate_buildInPlaceUI:_contentView];
-    }
+    [self yu_fullscreentranslate_buildInPlaceUI:_contentView];
     [self yu_fullscreentranslate_buildToolbar:_contentView];
     [self yu_fullscreentranslate_buildFloatingResultCard:root];
 }
@@ -190,7 +181,9 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     [root addSubview:_screenshotView];
 
     UIView *dim = [[UIView alloc] initWithFrame:bounds];
-    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+    // Keep the captured screen readable; each translated line gets its own
+    // translucent black capsule, matching the reference plugin's compact look.
+    dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.12];
     dim.userInteractionEnabled = YES;
     [root addSubview:dim];
 
@@ -211,50 +204,6 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
         [dim addSubview:view];
         [_lineViews addObject:view];
     }
-}
-
-- (void)yu_fullscreentranslate_buildSplitUI:(UIView *)root {
-    CGRect bounds = root.bounds;
-    CGFloat midX = bounds.size.width * 0.5;
-
-    _screenshotView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, midX, bounds.size.height)];
-    _screenshotView.image = _screenshot;
-    _screenshotView.contentMode = UIViewContentModeScaleAspectFit;
-    _screenshotView.backgroundColor = [UIColor blackColor];
-    [root addSubview:_screenshotView];
-
-    UIView *divider = [[UIView alloc] initWithFrame:CGRectMake(midX, 0, 0.5, bounds.size.height)];
-    divider.backgroundColor = [UIColor colorWithWhite:1 alpha:0.3];
-    [root addSubview:divider];
-
-    _splitList = [[UIScrollView alloc] initWithFrame:CGRectMake(midX + 0.5, 0, bounds.size.width - midX - 0.5, bounds.size.height)];
-    _splitList.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1];
-    [root addSubview:_splitList];
-
-    CGFloat y = 12;
-    for (YuFullScreenTranslateLine *line in _lines) {
-        UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(10, y, _splitList.frame.size.width - 20, 0)];
-        label.numberOfLines = 0;
-        label.font = [UIFont systemFontOfSize:15];
-        label.textColor = [UIColor whiteColor];
-        NSString *text = _showTranslationText ? (line.dst.length > 0 ? line.dst : line.src) : line.src;
-        label.text = text;
-        [label sizeToFit];
-        label.frame = CGRectMake(10, y, _splitList.frame.size.width - 20, label.frame.size.height);
-        [_splitList addSubview:label];
-
-        UILabel *srcLabel = [[UILabel alloc] initWithFrame:CGRectMake(10, y + label.frame.size.height + 2, _splitList.frame.size.width - 20, 0)];
-        srcLabel.numberOfLines = 0;
-        srcLabel.font = [UIFont systemFontOfSize:12];
-        srcLabel.textColor = [UIColor colorWithWhite:0.65 alpha:1];
-        srcLabel.text = line.src;
-        [srcLabel sizeToFit];
-        srcLabel.frame = CGRectMake(10, y + label.frame.size.height + 2, _splitList.frame.size.width - 20, srcLabel.frame.size.height);
-        [_splitList addSubview:srcLabel];
-
-        y += label.frame.size.height + srcLabel.frame.size.height + 18;
-    }
-    _splitList.contentSize = CGSizeMake(_splitList.frame.size.width, MAX(y + 12, _splitList.frame.size.height + 1));
 }
 
 - (CGRect)yu_fullscreentranslate_boundingBoxForLine:(YuFullScreenTranslateLine *)line
@@ -282,12 +231,12 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     CGFloat y = minY * pixelsToPoints + offsetY;
     CGFloat w = (maxX - minX) * pixelsToPoints;
     CGFloat h = (maxY - minY) * pixelsToPoints;
-    // Pad the Vision glyph bounds with an opaque neutral mask so source pixels
-    // do not remain readable at the edge of the recognition rectangle.
-    x -= 4;
-    y -= 4;
-    w += 8;
-    h = MAX(h + 8, 25);
+    // Keep the capsule close to the glyphs so adjacent OCR lines do not merge
+    // into one dense wall of boxes.
+    x -= 2;
+    y -= 2;
+    w += 4;
+    h = MAX(h + 4, 18.0);
     x = MIN(MAX(x, 0), MAX(screenW - 1, 0));
     y = MIN(MAX(y, 0), MAX(screenH - 1, 0));
     w = MIN(MAX(w, 1), screenW - x);
@@ -412,10 +361,9 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        // Fully opaque, high-contrast neutral mask; never let old glyphs bleed through.
-        self.backgroundColor = [UIColor colorWithWhite:0.94 alpha:1.0];
-        self.layer.borderColor = [UIColor colorWithWhite:0.78 alpha:1.0].CGColor;
-        self.layer.borderWidth = 0.5;
+        // Semi-transparent black background with white text keeps the original
+        // screen visible while matching the reference translation overlay.
+        self.backgroundColor = [UIColor colorWithWhite:0.03 alpha:0.72];
         self.layer.cornerRadius = 4;
         self.clipsToBounds = YES;
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(yu_fullscreentranslate_handleTap)];
@@ -441,15 +389,15 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     if (text.length == 0) {
         return;
     }
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(self.bounds, 4, 3)];
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(self.bounds, 4, 2)];
     label.text = text;
-    label.textColor = [UIColor colorWithWhite:0.08 alpha:1.0];
+    label.textColor = [UIColor whiteColor];
     label.font = [UIFont fontWithName:@"HelveticaNeue-Medium" size:15] ?: [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.45;
+    label.minimumScaleFactor = 0.55;
     label.lineBreakMode = NSLineBreakByTruncatingTail;
-    // One line keeps adjacent OCR regions from colliding vertically; the label
-    // scales down for longer target-language strings within the original box.
+    // Keep each OCR result on one compact line to avoid neighboring boxes
+    // stacking into a dense white/black wall.
     label.numberOfLines = 1;
     [self addSubview:label];
 }

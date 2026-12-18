@@ -9,7 +9,6 @@
 - (NSString *)yu_fullscreentranslate_secretKey;
 - (BOOL)yu_fullscreentranslate_allowsBaiduTextTranslation;
 - (NSInteger)yu_fullscreentranslate_translateDirection;
-- (BOOL)yu_fullscreentranslate_splitModeEnabled;
 - (id)yu_fullscreentranslate_valueForKey:(NSString *)key defaultValue:(id)defaultValue;
 - (void)yu_fullscreentranslate_reload;
 @end
