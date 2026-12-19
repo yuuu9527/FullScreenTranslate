@@ -1,4 +1,5 @@
 #import "YuFullScreenTranslateOverlay.h"
+#import "YuFullScreenTranslateContent.h"
 #import <QuartzCore/QuartzCore.h>
 
 // A public-API glass approximation, including on iOS versions before Liquid Glass.
@@ -44,6 +45,7 @@
 @property (nonatomic, strong) UIViewController *hostController;
 @property (nonatomic, strong) UIButton *translationToggleButton;
 @property (nonatomic, strong) UIView *contentView;
+@property (nonatomic, strong) UIView *translationLayer;
 @end
 
 static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
@@ -131,10 +133,11 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     [root addSubview:_screenshotView];
 
     UIView *dim = [[UIView alloc] initWithFrame:bounds];
-    // Keep the captured screen readable; each translated line gets its own
-    // translucent black capsule, matching the reference plugin's compact look.
+    // This layer owns dimming and translated blocks only. Hiding it reveals
+    // the original screenshot, while the separate toolbar remains usable.
     dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.12];
     dim.userInteractionEnabled = YES;
+    _translationLayer = dim;
     [root addSubview:dim];
 
     CGFloat screenW = bounds.size.width;
@@ -142,6 +145,7 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     CGFloat imgH = MAX(_screenshot.size.height, 1) * MAX(_screenshot.scale, 1);
 
     for (YuFullScreenTranslateLine *line in _lines) {
+        if (!yu_fullscreentranslate_shouldOverlayText(line.src, line.dst, line.translationAvailable)) continue;
         CGRect box = [self yu_fullscreentranslate_boundingBoxForLine:line imageWidth:imgW imageHeight:imgH screenWidth:screenW screenHeight:bounds.size.height];
         YuFullScreenTranslateLineView *view = [[YuFullScreenTranslateLineView alloc] initWithFrame:box];
         [view yu_fullscreentranslate_setLine:line];
@@ -154,6 +158,7 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
         [dim addSubview:view];
         [_lineViews addObject:view];
     }
+    _translationLayer.hidden = !_showTranslationText || _lineViews.count == 0;
 }
 
 - (CGRect)yu_fullscreentranslate_boundingBoxForLine:(YuFullScreenTranslateLine *)line
@@ -280,8 +285,11 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 - (void)yu_fullscreentranslate_toggleText {
     _showTranslationText = !_showTranslationText;
     [_translationToggleButton setTitle:_showTranslationText ? @"显示原文" : @"显示译文" forState:UIControlStateNormal];
+    // Hide the complete overlay, including its dark tint, not the screenshot or toolbar.
+    _translationLayer.hidden = !_showTranslationText || _lineViews.count == 0;
     for (YuFullScreenTranslateLineView *view in _lineViews) {
-        view.showsTranslation = _showTranslationText;
+        // Restoring translations starts from a predictable all-translated state.
+        view.showsTranslation = YES;
         [view yu_fullscreentranslate_updateText];
     }
 }
@@ -331,7 +339,11 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
 
 - (void)yu_fullscreentranslate_updateText {
     [self.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
-    NSString *text = _showsTranslation && _line.dst.length > 0 ? _line.dst : _line.src;
+    // Individual-line taps reveal screenshot pixels too; never redraw OCR source text.
+    self.backgroundColor = _showsTranslation
+        ? [UIColor colorWithWhite:0.24 alpha:0.80] : UIColor.clearColor;
+    if (!_showsTranslation) return;
+    NSString *text = _line.dst;
     if (text.length == 0) {
         return;
     }

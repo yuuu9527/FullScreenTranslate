@@ -1,6 +1,7 @@
 #import "YuFullScreenTranslateService.h"
 #import "YuFullScreenTranslateOverlay.h"
 #import "YuFullScreenTranslateConfig.h"
+#import "YuFullScreenTranslateContent.h"
 #import <dlfcn.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Vision/Vision.h>
@@ -100,11 +101,24 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
         [self yu_fullscreentranslate_finishWithError:@"无法取得有效的全屏截图；已停止，没有继续创建覆盖层。"];
         return;
     }
+    // Snapshot UIKit geometry on the capture thread, before HUD/worker dispatch.
+    // An absent/hidden/implausible frame disables geometric filtering, not OCR.
+    UIWindowScene *scene = yu_fullscreentranslate_activeScene();
+    UIStatusBarManager *statusManager = scene.statusBarManager;
+    CGRect statusRegion = CGRectNull;
+    CGRect screenBounds = UIScreen.mainScreen.bounds;
+    CGFloat captureRatio = image.size.width / image.size.height;
+    if (statusManager &&
+        fabs(captureRatio - CGRectGetWidth(screenBounds) / MAX(CGRectGetHeight(screenBounds), 1.0)) < 0.01) {
+        statusRegion = yu_fullscreentranslate_normalizedStatusBarRegion(
+            statusManager.statusBarFrame, screenBounds, statusManager.isStatusBarHidden);
+    }
     [self yu_fullscreentranslate_showHUD:@"正在识别屏幕文字..."];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @try {
             [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image
+                                                             statusRegion:statusRegion
                                                                  progress:^(NSString *message) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (weakSelf.processing) {
@@ -128,7 +142,7 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
                         [weakSelf yu_fullscreentranslate_showAlert:errorMessage];
                         return;
                     }
-                    if (lines.count == 0) {
+                    if (!lines) {
                         [weakSelf yu_fullscreentranslate_showAlert:errorMessage ?: @"无法解析翻译结果"];
                         return;
                     }
@@ -310,6 +324,7 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
 }
 
 - (void)yu_fullscreentranslate_recognizeAndTranslateImage:(UIImage *)image
+                                            statusRegion:(CGRect)statusRegion
                                                 progress:(void (^)(NSString *))progress
                                               completion:(void (^)(NSArray<YuFullScreenTranslateLine *> *, NSString *))completion {
     UIImage *visionImage = [self yu_fullscreentranslate_visionImageFromImage:image];
@@ -400,6 +415,8 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
         if (text.length == 0) continue;
 
         CGRect box = observation.boundingBox;
+        // Drop status-strip noise and number/symbol-only lines before any API request.
+        if (yu_fullscreentranslate_shouldSkipOCRText(text, box, statusRegion)) continue;
         CGFloat left = MIN(MAX(CGRectGetMinX(box), 0), 1) * pixelWidth;
         CGFloat right = MIN(MAX(CGRectGetMaxX(box), 0), 1) * pixelWidth;
         CGFloat top = (1.0 - MIN(MAX(CGRectGetMaxY(box), 0), 1)) * pixelHeight;
@@ -417,7 +434,8 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
         [lines addObject:line];
     }
     if (lines.count == 0) {
-        completion(nil, @"Apple Vision 未在当前屏幕识别到可翻译文字；没有发送任何数据。");
+        // Nothing eligible after filtering: no request and no spurious failure popup.
+        completion(@[], nil);
         return;
     }
 

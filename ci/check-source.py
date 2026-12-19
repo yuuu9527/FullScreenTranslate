@@ -62,7 +62,11 @@ assert 'triggerMode' not in service + config + main_hook
 assert 'UITapGestureRecognizer' not in service and 'installTriggersOnWindow' not in service + main_hook
 assert 'allowBaiduTextTranslation' in config and 'defaultValue:@(NO)' in config
 assert '_showTranslationText = YES;' in overlay
-assert 'view.showsTranslation = _showTranslationText;' in overlay
+assert '_translationLayer.hidden = !_showTranslationText || _lineViews.count == 0;' in overlay
+assert 'yu_fullscreentranslate_shouldOverlayText' in overlay
+assert 'yu_fullscreentranslate_shouldSkipOCRText' in service
+assert 'statusRegion:statusRegion' in service
+assert 'python3 ci/test-content-filter.py --run' in workflow
 assert 'alpha:0.80' in overlay
 assert 'CGFloat barH = 42.0;' in overlay
 assert 'bar.layer.cornerCurve = kCACornerCurveContinuous;' in overlay
@@ -76,7 +80,7 @@ assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.13' in control
+assert 'Version: 5.4.14' in control
 assert 'yu_fullscreentranslate_signatureQueryForText' in service
 assert 'yu_fullscreentranslate_shouldRetryCanonicalSignatureForText' in service
 assert 'signatureQuery:rawQuery' in service and 'allowCanonicalRetry:YES' in service

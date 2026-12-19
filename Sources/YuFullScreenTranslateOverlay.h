@@ -12,7 +12,7 @@
 @end
 
 // Full-screen overlay: original screenshot plus translated text boxes at their
-// original bounds. Tap a line to switch between source and translation.
+// original bounds. The source toggle hides overlays to reveal the screenshot.
 @interface YuFullScreenTranslateOverlayWindow : UIWindow
 + (instancetype)yu_fullscreentranslate_overlayWithScreenshot:(UIImage *)screenshot
                                                        lines:(NSArray<YuFullScreenTranslateLine *> *)lines;
