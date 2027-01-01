@@ -71,7 +71,7 @@ assert 'alpha:0.80' in overlay
 assert 'CGFloat barH = 42.0;' in overlay
 assert 'bar.layer.cornerCurve = kCACornerCurveContinuous;' in overlay
 assert 'glass.frame = bar.bounds;' in overlay
-assert 'UIVisualEffectView' in overlay and 'UIBlurEffectStyleSystemMaterialDark' in overlay
+assert 'YuFullScreenTranslateGlass' in overlay
 assert 'setTitle:@"复制"' in overlay
 assert 'setTitle:@"显示原文"' in overlay
 assert 'setTitle:@"完成"' in overlay
@@ -80,7 +80,7 @@ assert 'Vision ImageIO' in makefile
 assert 'set -- roothide' in build and 'rootless' not in build and 'rootful' not in build
 assert 'yu_fullscreentranslate_cleanCredential' in service
 assert '密钥内容不会显示' in service
-assert 'Version: 5.4.14' in control
+assert 'Version: 5.5.0' in control
 assert 'yu_fullscreentranslate_signatureQueryForText' in service
 assert 'yu_fullscreentranslate_shouldRetryCanonicalSignatureForText' in service
 assert 'signatureQuery:rawQuery' in service and 'allowCanonicalRetry:YES' in service
@@ -106,3 +106,27 @@ assert consent['default'] is False
 assert not any(item.get('key') == 'triggerMode' for item in items)
 assert any('yufullscreentranslate://translate' in item.get('footerText', '') for item in items)
 print('PASS: Vision OCR; text-only HTTPS consent; translation auto-expands in-place; hidden URL registration helper; Roothide metadata')
+
+picker = (ROOT/'Sources/YuFullScreenTranslatePicker.m').read_text()
+lens = (ROOT/'Sources/YuFullScreenTranslateLensController.m').read_text()
+glass = (ROOT/'Sources/YuFullScreenTranslateGlass.m').read_text()
+assert 'url.picker' in url_hook and 'yu_fullscreentranslate_handlePicker' in url_hook
+assert 'yufullscreentranslate://picker' in settings_path.read_text()
+assert service.count('[self yu_fullscreentranslate_captureScreenshot]') == 1
+assert 'if (!picker && ![self yu_fullscreentranslate_checkTranslation]) return;' in service
+choose = service.split('- (void)yu_fullscreentranslate_choose:',1)[1].split('- (void)yu_fullscreentranslate_startTranslation:',1)[0]
+branch = choose.split('if (choice != YuFullScreenTranslateChoiceTranslate)')[0]
+assert 'YuFullScreenTranslateLensController alloc' in branch and 'yu_fullscreentranslate_startTranslation' not in branch
+assert 'if (![self yu_fullscreentranslate_checkTranslation]) return;' in choose
+assert 'yu_fullscreentranslate_startTranslation:image statusRegion:statusRegion' in choose
+assert 'YuFullScreenTranslateGlass' in picker and 'YuFullScreenTranslateGlass' in lens
+for bad in ('VNRecognize','NSURLSession','_UICreateScreenUIImage','openURL:', 'UIImageWriteToSavedPhotosAlbum'):
+    assert bad not in picker+lens+glass, bad
+for text in ('[self.view addGestureRecognizer:pinch]', '[self.view addGestureRecognizer:pan]',
+             'exit.numberOfTapsRequired = 2', 'yu_fullscreentranslate_outsideLens(', 'pan.maximumNumberOfTouches = 1',
+             '_closeHandler = [onClose copy]', 'UIPasteboard.generalPasteboard.image = composed'):
+    assert text in lens, text
+assert 'closeButton' not in lens and 'zoomLabel' not in lens
+assert 'Metal MetalKit' in makefile and 'com.yu.freezelens' not in control
+assert 'yufreezelens://' not in (url_hook+service+lens+picker).lower()
+print('PASS: single capture, exclusive picker, standalone lens, global gestures, consent gates')

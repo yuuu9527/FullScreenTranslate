@@ -1,5 +1,8 @@
 #import "YuFullScreenTranslateService.h"
 #import "YuFullScreenTranslateOverlay.h"
+#import "YuFullScreenTranslatePicker.h"
+#import "YuFullScreenTranslateScreenGuard.h"
+#import "YuFullScreenTranslateLensController.h"
 #import "YuFullScreenTranslateConfig.h"
 #import "YuFullScreenTranslateContent.h"
 #import <dlfcn.h>
@@ -13,6 +16,11 @@ static NSString * const YuFullScreenTranslateBaiduTextURL = @"https://fanyi-api.
 
 @interface YuFullScreenTranslateService () <NSURLSessionTaskDelegate>
 @property (nonatomic, assign) BOOL processing;
+@property (nonatomic, strong) UIWindow *toolWindow;
+@property (nonatomic, strong) YuFullScreenTranslateScreenGuard *screenGuard;
+@property (nonatomic, strong) YuFullScreenTranslateService *worker;
+@property (atomic, assign) BOOL cancelled;
+@property (atomic, strong) NSURLSessionDataTask *activeTask;
 @property (nonatomic, strong) UIWindow *hudWindow;
 @property (nonatomic, strong) UIWindow *alertWindow;
 @property (nonatomic, strong) YuFullScreenTranslateOverlayWindow *overlay;
@@ -67,38 +75,72 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
 }
 
 - (void)yu_fullscreentranslate_handleTrigger {
-    // URL handlers are not guaranteed to arrive on the main queue; keep every
-    // UIKit operation and the display capture on SpringBoard's main thread.
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self yu_fullscreentranslate_handleTrigger];
-        });
-        return;
-    }
+    [self yu_fullscreentranslate_beginWithPicker:NO];
+}
 
+- (void)yu_fullscreentranslate_handlePicker {
+    [self yu_fullscreentranslate_beginWithPicker:YES];
+}
+
+- (void)yu_fullscreentranslate_removeTool {
+    UIViewController *vc = _toolWindow.rootViewController;
+    if ([vc isKindOfClass:YuFullScreenTranslateLensController.class])
+        [(YuFullScreenTranslateLensController *)vc yu_fullscreentranslate_invalidate];
+    _toolWindow.hidden = YES;
+    _toolWindow.rootViewController = nil;
+    _toolWindow = nil;
+}
+
+- (void)yu_fullscreentranslate_endSession {
+    _screenGuard = nil;
+    _worker.cancelled = YES;
+    [_worker.activeTask cancel];
+    _worker = nil;
+    _processing = NO;
+    [self yu_fullscreentranslate_removeTool];
+    [self yu_fullscreentranslate_hideHUD];
+    _alertWindow.hidden = YES;
+    _alertWindow.rootViewController = nil;
+    _alertWindow = nil;
+    _overlay.yu_fullscreentranslate_didFinish = nil;
+    [_overlay yu_fullscreentranslate_dismiss];
+    _overlay = nil;
+}
+
+- (BOOL)yu_fullscreentranslate_checkTranslation {
     YuFullScreenTranslateConfig *config = [YuFullScreenTranslateConfig yu_fullscreentranslate_shared];
-    if (![config yu_fullscreentranslate_isEnabled]) {
-        [self yu_fullscreentranslate_showAlert:@"请先到“设置 → 全屏翻译”启用插件。"];
-        return;
-    }
-    if (_processing) {
-        return;
-    }
     if (![config yu_fullscreentranslate_allowsBaiduTextTranslation]) {
         [self yu_fullscreentranslate_showAlert:@"隐私设置默认关闭网络发送。请到“设置 → 全屏翻译”开启“允许发送OCR文字到百度翻译”后再试。开启后仅将本地识别出的文字通过 HTTPS 发给百度；绝不上传截图或图像。"];
-        return;
+        return NO;
     }
     if (config.yu_fullscreentranslate_appId.length == 0 || config.yu_fullscreentranslate_secretKey.length == 0) {
         [self yu_fullscreentranslate_showAlert:@"请先在设置中填写百度翻译 App ID 和 Secret Key，并确认该凭证已开通“通用文本翻译 API（标准文本翻译）”权限；图片翻译权限不适用。"];
+        return NO;
+    }
+    return YES;
+}
+
+- (void)yu_fullscreentranslate_beginWithPicker:(BOOL)picker {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self yu_fullscreentranslate_beginWithPicker:picker]; });
         return;
     }
-    _processing = YES;
-
-    // Capture the composed display before creating our own HUD window, so OCR
-    // never sees a dimmed screen or a "translating" label.
+    // One operation owns the display. Duplicate URLs cannot capture our own UI.
+    if (_processing || _screenGuard || _toolWindow || _overlay || _alertWindow) return;
+    __weak typeof(self) weakSelf = self;
+    _screenGuard = [[YuFullScreenTranslateScreenGuard alloc] initWithInterruption:^{
+        [weakSelf yu_fullscreentranslate_endSession];
+    }];
+    if (!_screenGuard) return;
+    if (![[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_isEnabled]) {
+        [self yu_fullscreentranslate_showAlert:@"请先到“设置 → 全屏翻译”启用插件。"];
+        return;
+    }
+    if (!picker && ![self yu_fullscreentranslate_checkTranslation]) return;
     UIImage *image = [self yu_fullscreentranslate_captureScreenshot];
-    if (!image) {
-        [self yu_fullscreentranslate_finishWithError:@"无法取得有效的全屏截图；已停止，没有继续创建覆盖层。"];
+    if (![_screenGuard yu_fullscreentranslate_canPresent]) { [self yu_fullscreentranslate_endSession]; return; }
+    if (!image || (picker && fabs(image.size.width/image.size.height - UIScreen.mainScreen.bounds.size.width/UIScreen.mainScreen.bounds.size.height) > .04)) {
+        [self yu_fullscreentranslate_finishWithError:@"无法取得方向匹配的全屏截图，请关闭其他浮层后重试。"];
         return;
     }
     // Snapshot UIKit geometry on the capture thread, before HUD/worker dispatch.
@@ -113,21 +155,69 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
         statusRegion = yu_fullscreentranslate_normalizedStatusBarRegion(
             statusManager.statusBarFrame, screenBounds, statusManager.isStatusBarHidden);
     }
+    if (!picker) {
+        [self yu_fullscreentranslate_startTranslation:image statusRegion:statusRegion];
+        return;
+    }
+    _toolWindow = yu_fullscreentranslate_makeWindow(screenBounds);
+    _toolWindow.frame = screenBounds;
+    _toolWindow.windowLevel = UIWindowLevelStatusBar + 10;
+    __weak UIWindow *owner = _toolWindow;
+    _toolWindow.rootViewController = [[YuFullScreenTranslatePicker alloc] initWithImage:image
+        selection:^(YuFullScreenTranslateChoice choice) {
+            if (!owner || owner != weakSelf.toolWindow) return;
+            [weakSelf yu_fullscreentranslate_choose:choice image:image statusRegion:statusRegion];
+        }];
+    _toolWindow.hidden = NO;
+}
+
+- (void)yu_fullscreentranslate_choose:(YuFullScreenTranslateChoice)choice image:(UIImage *)image statusRegion:(CGRect)statusRegion {
+    if (![_screenGuard yu_fullscreentranslate_canPresent] ||
+        ![[YuFullScreenTranslateConfig yu_fullscreentranslate_shared] yu_fullscreentranslate_isEnabled]) {
+        [self yu_fullscreentranslate_endSession];
+        return;
+    }
+    if (choice == YuFullScreenTranslateChoiceLens) {
+        __weak typeof(self) weakSelf = self;
+        __weak UIWindow *owner = _toolWindow;
+        YuFullScreenTranslateLensController *lens = [[YuFullScreenTranslateLensController alloc]
+            initWithImage:image onClose:^{
+                if (owner && owner == weakSelf.toolWindow) [weakSelf yu_fullscreentranslate_endSession];
+            }];
+        if (!lens) { [self yu_fullscreentranslate_endSession]; return; }
+        _toolWindow.rootViewController = lens;
+        return;
+    }
+    if (choice != YuFullScreenTranslateChoiceTranslate) { [self yu_fullscreentranslate_endSession]; return; }
+    [self yu_fullscreentranslate_removeTool];
+    if (![self yu_fullscreentranslate_checkTranslation]) return;
+    [self yu_fullscreentranslate_startTranslation:image statusRegion:statusRegion];
+}
+
+- (void)yu_fullscreentranslate_startTranslation:(UIImage *)image statusRegion:(CGRect)statusRegion {
+    _processing = YES;
+    // Isolate pending OCR and requests from any later picker session.
+    YuFullScreenTranslateService *job = [YuFullScreenTranslateService new];
+    _worker = job;
     [self yu_fullscreentranslate_showHUD:@"正在识别屏幕文字..."];
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @try {
-            [weakSelf yu_fullscreentranslate_recognizeAndTranslateImage:image
+            if (job.cancelled) return;
+            [job yu_fullscreentranslate_recognizeAndTranslateImage:image
                                                              statusRegion:statusRegion
                                                                  progress:^(NSString *message) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    if (weakSelf.processing) {
+                    if (weakSelf.worker == job && weakSelf.processing && !job.cancelled) {
                         [weakSelf yu_fullscreentranslate_showHUD:message];
                     }
                 });
             }
                                                               completion:^(NSArray<YuFullScreenTranslateLine *> *lines, NSString *errorMessage) {
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    if (weakSelf.worker != job || job.cancelled) return;
+                    if (![weakSelf.screenGuard yu_fullscreentranslate_canPresent]) { [weakSelf yu_fullscreentranslate_endSession]; return; }
+                    weakSelf.worker = nil;
                     [weakSelf yu_fullscreentranslate_hideHUD];
                     weakSelf.processing = NO;
 
@@ -150,6 +240,7 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
                     _overlay = [YuFullScreenTranslateOverlayWindow
                         yu_fullscreentranslate_overlayWithScreenshot:image
                                                                 lines:lines];
+                    _overlay.yu_fullscreentranslate_didFinish = ^{ [weakSelf yu_fullscreentranslate_endSession]; };
                     [_overlay yu_fullscreentranslate_show];
 
                     if (errorMessage) {
@@ -174,6 +265,8 @@ static NSString *yu_fullscreentranslate_cleanCredential(NSString *value) {
         } @catch (NSException *exception) {
             NSString *reason = exception.reason ?: @"未知异常";
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (weakSelf.worker != job || job.cancelled) return;
+                weakSelf.worker = nil;
                 [weakSelf yu_fullscreentranslate_finishWithError:[NSString stringWithFormat:
                     @"Vision 本地识别异常，已中止覆盖层：%@", reason]];
             });
@@ -672,6 +765,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
             [session finishTasksAndInvalidate];
         }];
     }];
+    self.activeTask = task;
+    if (self.cancelled) { [task cancel]; [session invalidateAndCancel]; return; }
     [task resume];
 }
 
@@ -794,7 +889,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
     self.alertWindow.rootViewController = host;
     [self.alertWindow makeKeyAndVisible];
 
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"OCR 翻译"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"全屏翻译"
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) weakSelf = self;
@@ -802,6 +897,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         weakSelf.alertWindow.hidden = YES;
         weakSelf.alertWindow.rootViewController = nil;
         weakSelf.alertWindow = nil;
+        if (!weakSelf.overlay && !weakSelf.processing) [weakSelf yu_fullscreentranslate_endSession];
     }]];
     [host presentViewController:alert animated:YES completion:nil];
 }

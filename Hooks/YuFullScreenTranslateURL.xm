@@ -26,23 +26,26 @@ static BOOL yu_fullscreentranslate_isSpringBoard(void) {
     return [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"];
 }
 
-static BOOL yu_fullscreentranslate_isTranslateURL(NSURL *url) {
-    return [url.scheme.lowercaseString isEqualToString:@"yufullscreentranslate"] &&
-        [url.host.lowercaseString isEqualToString:@"translate"];
+static BOOL yu_fullscreentranslate_isPicker(NSURL *url) {
+    return [url.host.lowercaseString isEqualToString:@"picker"] && !url.user && !url.password &&
+        !url.port && !url.query && !url.fragment && (!url.path.length || [url.path isEqualToString:@"/"]);
 }
 
-static BOOL yu_fullscreentranslate_sendToSpringBoard(__unused NSURL *url) {
-    return notify_post("com.yu.fullscreentranslate.url.full") == NOTIFY_STATUS_OK;
+static BOOL yu_fullscreentranslate_isTranslateURL(NSURL *url) {
+    return [url.scheme.lowercaseString isEqualToString:@"yufullscreentranslate"] &&
+        ([url.host.lowercaseString isEqualToString:@"translate"] || yu_fullscreentranslate_isPicker(url));
 }
 
 static BOOL yu_fullscreentranslate_consumeURL(NSURL *url) {
     if (!yu_fullscreentranslate_isTranslateURL(url)) return NO;
+    BOOL picker = yu_fullscreentranslate_isPicker(url);
     if (yu_fullscreentranslate_isSpringBoard()) {
-        [[YuFullScreenTranslateService yu_fullscreentranslate_shared]
-            yu_fullscreentranslate_handleTrigger];
+        YuFullScreenTranslateService *service = [YuFullScreenTranslateService yu_fullscreentranslate_shared];
+        if (picker) [service yu_fullscreentranslate_handlePicker];
+        else [service yu_fullscreentranslate_handleTrigger];
         return YES;
     }
-    return yu_fullscreentranslate_sendToSpringBoard(url);
+    return notify_post(picker ? "com.yu.fullscreentranslate.url.picker" : "com.yu.fullscreentranslate.url.full") == NOTIFY_STATUS_OK;
 }
 
 static void yu_fullscreentranslate_sbOpenVoid(id self, SEL selector, NSURL *url) {
@@ -296,7 +299,11 @@ static void yu_fullscreentranslate_imageAdded(__unused const struct mach_header 
 
 static void yu_fullscreentranslate_installNotificationObservers(void) {
     if (!yu_fullscreentranslate_isSpringBoard()) return;
-    static int fullToken = -1;
+    static int fullToken = -1, pickerToken = -1;
+    notify_register_dispatch("com.yu.fullscreentranslate.url.picker", &pickerToken,
+        dispatch_get_main_queue(), ^(__unused int token) {
+            [[YuFullScreenTranslateService yu_fullscreentranslate_shared] yu_fullscreentranslate_handlePicker];
+        });
     notify_register_dispatch("com.yu.fullscreentranslate.url.full", &fullToken,
         dispatch_get_main_queue(), ^(__unused int token) {
             [[YuFullScreenTranslateService yu_fullscreentranslate_shared]

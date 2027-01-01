@@ -2,28 +2,7 @@
 #import "YuFullScreenTranslateContent.h"
 #import <QuartzCore/QuartzCore.h>
 
-// A public-API glass approximation, including on iOS versions before Liquid Glass.
-@interface YuFullScreenTranslateToolbarShine : UIView
-@end
-@implementation YuFullScreenTranslateToolbarShine
-+ (Class)layerClass { return CAGradientLayer.class; }
-- (instancetype)initWithFrame:(CGRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        self.userInteractionEnabled = NO;
-        CAGradientLayer *shine = (CAGradientLayer *)self.layer;
-        shine.colors = @[
-            (__bridge id)[UIColor colorWithWhite:1 alpha:0.19].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1 alpha:0.035].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1 alpha:0].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1 alpha:0.07].CGColor
-        ];
-        shine.locations = @[@0, @0.35, @0.65, @1];
-        shine.startPoint = CGPointMake(0.2, 0);
-        shine.endPoint = CGPointMake(0.8, 1);
-    }
-    return self;
-}
-@end
+#import "YuFullScreenTranslateGlass.h"
 
 @implementation YuFullScreenTranslateLine
 @end
@@ -102,6 +81,9 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
     self.hidden = YES;
     self.rootViewController = nil;
     [self resignKeyWindow];
+    dispatch_block_t finish = self.yu_fullscreentranslate_didFinish;
+    self.yu_fullscreentranslate_didFinish = nil;
+    if (finish) finish();
 }
 
 - (void)yu_fullscreentranslate_removeLineTargets {
@@ -222,25 +204,10 @@ static UIWindowScene *yu_fullscreentranslate_overlayScene(void) {
         [bar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8.0]
     ]];
 
-    BOOL reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled();
-    UIBlurEffect *effect = reduceTransparency ? nil :
-        [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark];
-    UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
+    YuFullScreenTranslateGlass *glass = [[YuFullScreenTranslateGlass alloc] initWithImage:_screenshot];
     glass.frame = bar.bounds;
     glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    glass.userInteractionEnabled = NO;
-    glass.layer.cornerRadius = barH * 0.5;
-    glass.layer.cornerCurve = kCACornerCurveContinuous;
-    glass.layer.borderWidth = 0.65;
-    glass.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.26].CGColor;
-    glass.clipsToBounds = YES;
-    if (reduceTransparency) glass.backgroundColor = [UIColor colorWithWhite:0.20 alpha:1];
-    else glass.contentView.backgroundColor = [UIColor colorWithWhite:0.55 alpha:0.08];
     [bar addSubview:glass];
-
-    YuFullScreenTranslateToolbarShine *shine = [[YuFullScreenTranslateToolbarShine alloc] initWithFrame:glass.bounds];
-    shine.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [glass.contentView addSubview:shine];
 
     UIStackView *controls = [[UIStackView alloc] initWithFrame:bar.bounds];
     controls.translatesAutoresizingMaskIntoConstraints = NO;

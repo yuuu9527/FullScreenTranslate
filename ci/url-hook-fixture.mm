@@ -18,7 +18,7 @@ static unsigned hookInstallCount;
 static unsigned notifyCount;
 static int notifyStatus;
 static NSMutableArray<NSString *> *notifyNames;
-static unsigned serviceTriggerCount;
+static unsigned serviceTriggerCount, servicePickerCount;
 static unsigned originalSpringBoardCalls;
 static unsigned originalPublicVoidCalls;
 static unsigned originalPublicBoolCalls;
@@ -56,6 +56,7 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
 @interface YuFullScreenTranslateService : NSObject
 + (instancetype)yu_fullscreentranslate_shared;
 - (void)yu_fullscreentranslate_handleTrigger;
+- (void)yu_fullscreentranslate_handlePicker;
 @end
 
 @implementation YuFullScreenTranslateService
@@ -65,6 +66,7 @@ static NSString *lastNotifyName(void) { return notifyNames.lastObject; }
     dispatch_once(&onceToken, ^{ service = [YuFullScreenTranslateService new]; });
     return service;
 }
+- (void)yu_fullscreentranslate_handlePicker { servicePickerCount++; }
 - (void)yu_fullscreentranslate_handleTrigger {
     serviceTriggerCount++;
 }
@@ -259,6 +261,11 @@ int main(void) {
         YuFullScreenTranslateFixtureSpringBoard *springBoard = [YuFullScreenTranslateFixtureSpringBoard new];
         fixtureSpringBoardContext = YES;
         unsigned serviceBefore = serviceTriggerCount;
+        NSURL *picker = [NSURL URLWithString:@"yufullscreentranslate://picker"];
+        [springBoard applicationOpenURL:picker];
+        CHECK(servicePickerCount == 1 && serviceTriggerCount == serviceBefore);
+        CHECK(!yu_fullscreentranslate_consumeURL([NSURL URLWithString:@"yufullscreentranslate://picker?mode=full"]));
+        CHECK(!yu_fullscreentranslate_consumeURL([NSURL URLWithString:@"other://picker"]));
         [springBoard applicationOpenURL:translateURL];
         CHECK(serviceTriggerCount == serviceBefore + 1);
         [springBoard applicationOpenURL:defaultURL];
@@ -293,6 +300,9 @@ int main(void) {
 
         /* UIApplication matching, canOpen, ordinary forwarding, and options/completion identity. */
         YuFullScreenTranslateFixtureApplication *application = [YuFullScreenTranslateFixtureApplication new];
+        CHECK([application canOpenURL:picker]);
+        CHECK([application openURL:picker]);
+        CHECK([lastNotifyName() isEqualToString:@"com.yu.fullscreentranslate.url.picker"]);
         unsigned notifyBefore = notifyCount;
         CHECK([application canOpenURL:translateURL]);
         CHECK(originalCanOpenCalls == 0 && notifyCount == notifyBefore);

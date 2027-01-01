@@ -15,8 +15,8 @@ def field(name):
     return subprocess.check_output(['dpkg-deb', '-f', str(deb), name], text=True).strip()
 
 assert field('Package') == 'com.yu.fullscreentranslate'
-assert field('Version').startswith('5.4.14-'), field('Version')
-assert field('Architecture').startswith('iphoneos-arm'), field('Architecture')
+assert field('Version').startswith('5.5.0-'), field('Version')
+assert field('Architecture') == 'iphoneos-arm64e', field('Architecture')
 assert 'mobilesubstrate' in field('Depends') and 'preferenceloader' in field('Depends')
 contents = subprocess.check_output(['dpkg-deb', '-c', str(deb)], text=True)
 for path in (
@@ -122,7 +122,20 @@ with tempfile.TemporaryDirectory() as directory:
     registration_executable = Path(directory) / 'Applications/YuFullScreenTranslateRegistration.app/YuFullScreenTranslateRegistration'
     for executable in (dylib, preference_executable, registration_executable):
         verify_sha256_macho(executable)
+    assert list(dylib.parent.glob('*.dylib')) == [dylib]
+    assert 'freezelens' not in field('Depends').lower()
     blob = dylib.read_bytes()
+    assert b'yufreezelens://' not in blob.lower() and b'com.yu.freezelens' not in blob.lower()
+    assert struct.unpack_from('>II',blob)==(0xCAFEBABE,2)
+    assert {struct.unpack_from('>I',blob,12+i*20)[0]&0xffffff for i in (0,1)} == {0,2}
+    for i in (0,1):
+        off, size = struct.unpack_from('>II',blob,16+i*20)
+        part = blob[off:off+size]
+        for marker in (b'YuFullScreenTranslateLensController', b'YuFullScreenTranslatePicker', b'YuFullScreenTranslateGlass',
+                       b'YuFullScreenTranslateLensGlassView', b'com.yu.fullscreentranslate.url.picker', b'MetalKit.framework',
+                       b'yu_fullscreentranslate_handlePicker',b'yu_fullscreentranslate_lens_pinchLens:', b'yu_fullscreentranslate_handleTrigger'):
+            assert marker in part, marker
+    print('PASS: independent arm64+arm64e picker and lens inside single translate dylib')
     for marker in (b'applicationOpenURL:', b'applicationOpenURL:publicURLsOnly:',
                    b'openURL:options:completionHandler:',
                    b'openURL:withOptions:error:', b'com.yu.fullscreentranslate.url.full'):

@@ -20,7 +20,7 @@
         <dict>
             <key>cell</key><string>PSGroupCell</string>
             <key>label</key><string>URL 触发</string>
-            <key>footerText</key><string>只用 URL 触发：OneStepX 使用 yufullscreentranslate://translate；翻译完成后原位显示译文。“显示原文”直接露出本次截图，再点“显示译文”恢复；“完成”退出。状态栏和纯数字符号尽量过滤，译文与原文相同则不盖框。URL 诊断注册程序已隐藏图标。</string>
+            <key>footerText</key><string>OneStepX 二选一：yufullscreentranslate://picker&#10;仅翻译：yufullscreentranslate://translate&#10;&#10;放大镜无需联网。全屏单指滑动移镜，双指张开或捏合调倍率，双击镜外退出。“仅复制”复制带镜片的定格图并退出。&#10;翻译时点一行或“显示原文”对照，点“完成”退出。</string>
         </dict>
 
         <dict>

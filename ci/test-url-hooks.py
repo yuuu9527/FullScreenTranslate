@@ -84,6 +84,7 @@ def main() -> int:
     # Python-side checks cover source extraction and intended native regression coverage only.
     fixture_support = SCAFFOLD_PATH.read_text()
     for case in (
+        "yufullscreentranslate://picker",
         "yufullscreentranslate://translate",
         "yufullscreentranslate://translate?mode=full",
         "yufullscreentranslate://diagnose",

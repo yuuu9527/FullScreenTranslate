@@ -33,8 +33,11 @@ jobs:
       - name: Verify privacy and project configuration
         run: python3 ci/check-source.py
 
-      - name: Run native URL hook regression fixture (structural on CI)
-        run: python3 ci/test-url-hooks.py
+      - name: Check URL routes and exercise magnifier geometry
+        run: |
+          python3 ci/test-url-hooks.py
+          cc -std=c11 -Wall -Werror -ISources ci/lens-motion.c -o "$RUNNER_TEMP/lens-motion" -lm
+          "$RUNNER_TEMP/lens-motion"
 
       - name: Run native content filter and source-toggle regression fixture
         run: python3 ci/test-content-filter.py --run

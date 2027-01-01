@@ -50,7 +50,7 @@ static UIWindowScene *yu_fullscreentranslate_registrationScene(void) {
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     label.numberOfLines = 0;
     label.textAlignment = NSTextAlignmentCenter;
-    BOOL translationURL = [url.host.lowercaseString isEqualToString:@"translate"];
+    BOOL translationURL = [url.host.lowercaseString isEqualToString:@"translate"] || [url.host.lowercaseString isEqualToString:@"picker"];
     label.text = translationURL
         ? @"URL 已到达全屏翻译注册 App，但未被 SpringBoard 插件拦截。\n\n这不是翻译结果。请把此诊断页截图发回：它证明 URL scheme 已注册、OneStepX/系统已把链接送到这里；接下来要查 SpringBoard tweak 是否真实加载，以及 URL Hook 是否安装。\n\n当前不截图、不识别、不发送任何内容。"
         : @"URL 注册入口可正常打开。\n\n此页面只确认系统能解析 yufullscreentranslate:// scheme；它不代表 SpringBoard 插件已注入。请返回 OneStepX，再执行 yufullscreentranslate://translate：若随后出现本诊断页，说明 SpringBoard Hook 没有拦截。\n\n当前不截图、不识别、不发送任何内容。";
